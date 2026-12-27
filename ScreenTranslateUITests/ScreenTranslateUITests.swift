@@ -123,9 +123,10 @@ final class ScreenTranslateUITests: XCTestCase {
         func row(_ name: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: "order." + name).firstMatch }
         XCTAssertTrue(row("Alpha").waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertLessThan(row("Alpha").frame.minY, row("Bravo").frame.minY)
-        // Pause before letting go, as a person does: the system cancels a drop
-        // that ends while a slow simulator is still making room for the row.
-        row("Alpha").press(forDuration: 1.2, thenDragTo: row("Charlie"), withVelocity: .slow, thenHoldForDuration: 1.2)
+        // Pause before moving and before letting go, as a person does: a slow
+        // simulator can take seconds to lift the row and to make room for it,
+        // and the system cancels a drop that ends before that.
+        row("Alpha").press(forDuration: 2, thenDragTo: row("Charlie"), withVelocity: .slow, thenHoldForDuration: 4)
         let moved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in row("Alpha").frame.minY > row("Charlie").frame.minY }, object: nil)
         let result = XCTWaiter.wait(for: [moved], timeout: 10)
         let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())

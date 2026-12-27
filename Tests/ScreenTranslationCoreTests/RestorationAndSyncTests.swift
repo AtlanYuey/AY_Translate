@@ -136,6 +136,18 @@ final class IslandRemovalTests: XCTestCase {
         } }
     }
 
+    func testClearingALineLeavesTheTightlySetLineAboveWhole() {
+        // The upper line may stay on screen: a name kept as it is, for example.
+        var pixels = [UInt8](repeating: 235, count: width * height * 4)
+        for top in [64, 80] { for y in top..<(top + 8) { for x in 40..<120 where (x - 40) % 10 < 3 { for c in 0..<3 { pixels[(y * width + x) * 4 + c] = 10 } } } }
+        let line = CGRect(x: 36, y: 71, width: 88, height: 22), above = CGRect(x: 36, y: 57, width: 88, height: 19)
+        let alone = TextInkRestoration.removingIslands(pixels: pixels, width: width, height: height, source: line, glyphSize: 22)
+        XCTAssertGreaterThan(alone.pixels[(68 * width + 41) * 4], 200, "The widened box reaches the line above")
+        let patch = TextInkRestoration.removingIslands(pixels: pixels, width: width, height: height, source: line, glyphSize: 22, neighbors: [above])
+        for y in 56..<72 { for x in 36..<124 { XCTAssertEqual(patch.pixels[(y * width + x) * 4], pixels[(y * width + x) * 4]) } }
+        for y in 80..<88 { for x in 40..<120 { XCTAssertEqual(Int(patch.pixels[(y * width + x) * 4]), 235, accuracy: 3) } }
+    }
+
     func testCrossingLinesNeighboursAndTexturedArtAreLeftAlone() {
         // A table rule through the box and an icon beside it survive.
         var pixels = [UInt8](repeating: 255, count: width * height * 4)

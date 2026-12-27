@@ -936,6 +936,11 @@ final class InterfaceAndServiceTests: XCTestCase {
         let english = await Task.detached { AppleFonts.writing("Keep the layout", language: "en") }.value
         let list = XCTAttachment(string: "zh-Hans\n" + chinese.map { "\($0.name) \($0.id) \($0.needsDownload)" }.joined(separator: "\n") + "\n\nen\n" + english.map { "\($0.name) \($0.id) \($0.needsDownload)" }.joined(separator: "\n"))
         list.name = "苹果字体列表"; list.lifetime = .keepAlways; add(list)
+        let offered = CTFontDescriptorCreateMatchingFontDescriptors(CTFontDescriptorCreateWithAttributes([kCTFontDownloadableAttribute: true] as CFDictionary), nil) as? [CTFontDescriptor] ?? []
+        let raw = XCTAttachment(string: "\(offered.count)\n" + offered.map { font in
+            [kCTFontNameAttribute, kCTFontFamilyNameAttribute, kCTFontDownloadedAttribute, kCTFontLanguagesAttribute].map { String(describing: CTFontDescriptorCopyAttribute(font, $0) as Any).replacingOccurrences(of: "\n", with: "") }.joined(separator: " | ")
+        }.joined(separator: "\n"))
+        raw.name = "苹果可下载字体"; raw.lifetime = .keepAlways; add(raw)
         let pingFang = try XCTUnwrap(chinese.first { $0.id.hasPrefix("PingFangSC") })
         XCTAssertGreaterThan(english.count, 20)
         settings.overlayFont = .apple(pingFang.id)
@@ -976,7 +981,9 @@ final class InterfaceAndServiceTests: XCTestCase {
         await attach(TranslationResultView().environmentObject(state).environmentObject(settings).environmentObject(state.history), name: "中文-全屏结果-无导航栏与底栏")
         for (rounded, name) in [(false, "黑体"), (true, "圆体")] {
             settings.overlayFont = .atlanYuey(rounded: rounded)
-            await attach(TranslationResultView().environmentObject(state).environmentObject(settings).environmentObject(state.history), name: "中文-结果-AY-" + name)
+            let document = try XCTUnwrap(state.document)
+            let image = XCTAttachment(image: ScreenshotRendering.translatedImage(document, palette: ScreenshotRendering.palette(for: document), textScale: 1))
+            image.name = "中文-译图-AY-" + name; image.lifetime = .keepAlways; add(image)
         }
         await attach(NavigationStack { OverlayFontView() }.environmentObject(settings).environment(\.locale, settings.interfaceLocale), name: "中文-译文字体")
         settings.overlayFont = .system

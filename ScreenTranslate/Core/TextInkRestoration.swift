@@ -52,7 +52,8 @@ nonisolated enum TextInkRestoration {
     /// `source` is the text box in pixel coordinates (top-left origin);
     /// `slack` widens it, in glyph sizes, for marks that belong to the text.
     /// Returns the input unchanged when the surroundings are not plain.
-    static func removingIslands(pixels: [UInt8], width: Int, height: Int, source: CGRect, glyphSize: Double, slack: Double = 0.3) -> Patch {
+    static func removingIslands(pixels: [UInt8], width: Int, height: Int, source: CGRect, glyphSize: Double, slack: Double = 0.3,
+                                neighbors: [CGRect] = []) -> Patch {
         let unchanged = Patch(pixels: pixels, width: width, height: height, changedPixels: 0)
         guard width > 4, height > 4, width * height <= 1_000_000, pixels.count == width * height * 4,
               source.width >= 2, source.height >= 2, glyphSize.isFinite else { return unchanged }
@@ -141,6 +142,10 @@ nonisolated enum TextInkRestoration {
             guard x0 <= x1, y0 <= y1 else { continue }
             let overlap: Int = (x1 - x0 + 1) * (y1 - y0 + 1)
             guard overlap * 10 >= extent * 7 else { continue }
+            // On tightly set lines the widened box reaches the next one. Its
+            // letters are cleared with it, or stay whole when it is not drawn.
+            let center = CGPoint(x: Double(window.x0) + Double(minX + maxX + 1) / 2, y: Double(window.y0) + Double(minY + maxY + 1) / 2)
+            guard source.contains(center) || !neighbors.contains(where: { $0.contains(center) }) else { continue }
             // Strokes leave most of their bounding box empty. A large solid
             // patch is a shape (a whole bubble on a wrongly judged tone).
             let large = Double(maxX - minX + 1) > glyph * 2.5 && Double(maxY - minY + 1) > glyph * 2.5

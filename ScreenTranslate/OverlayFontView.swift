@@ -121,7 +121,6 @@ private struct AppleFontList: View {
                 ForEach(fonts) { font in
                     FontRow(name: font.name, preview: isReady(font) ? OverlayTypeface.font(.apple(font.id), size: 20) : nil,
                             selected: settings.overlayFont == .apple(font.id), busy: downloading == font.id) { choose(font) }
-                        .disabled(downloading != nil)
                 }
             } footer: {
                 if !loading { Text("Fonts that can write the target language. Those with a cloud are downloaded from Apple when you choose them.") }
@@ -140,10 +139,17 @@ private struct AppleFontList: View {
     private func isReady(_ font: AppleFonts.Entry) -> Bool { !font.needsDownload || AppleFonts.isAvailable(font.id) }
 
     private func choose(_ font: AppleFonts.Entry) {
-        guard !isReady(font) else { settings.overlayFont = .apple(font.id); return }
+        guard !isReady(font) else {
+            downloading = nil
+            settings.overlayFont = .apple(font.id)
+            return
+        }
         downloading = font.id
         Task {
-            if await AppleFonts.activate(font.id) { settings.overlayFont = .apple(font.id) } else { failed = true }
+            let ready = await AppleFonts.activate(font.id)
+            // Another font may have been chosen meanwhile.
+            guard downloading == font.id else { return }
+            if ready { settings.overlayFont = .apple(font.id) } else { failed = true }
             downloading = nil
         }
     }

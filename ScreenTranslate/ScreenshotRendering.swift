@@ -14,6 +14,9 @@ enum ScreenshotRendering {
         let canRender: Bool
         /// Bubble text is centred in the bubble, like lettered dialogue.
         var centered: Bool = false
+        /// Empty line spacing included in `textRect`.
+        var leading: CGFloat = 0
+        var ink: CGRect { textRect.insetBy(dx: 0, dy: leading / 2) }
     }
 
     /// Keep manual enlargement within free space around neighboring source
@@ -67,8 +70,9 @@ enum ScreenshotRendering {
     private static func separatingOverlaps(_ layouts: [UUID: TextLayout], blocks: [RecognizedBlock], canvasSize: CGSize, textScale: Double) -> [UUID: TextLayout] {
         func area(_ r: CGRect) -> CGFloat { max(0, r.width) * max(0, r.height) }
         func overlaps(_ a: TextLayout, _ b: TextLayout) -> Bool {
-            let shared = a.textRect.intersection(b.textRect)
-            return !shared.isNull && area(shared) > min(area(a.textRect), area(b.textRect)) * 0.15
+            // Fonts differ a lot in line spacing, which covers nothing.
+            let shared = a.ink.intersection(b.ink)
+            return !shared.isNull && area(shared) > min(area(a.ink), area(b.ink)) * 0.15
         }
         var result = layouts
         let ordered = blocks.sorted { area($0.boundingBox) > area($1.boundingBox) }
@@ -192,7 +196,7 @@ enum ScreenshotRendering {
         return TextLayout(sourceRect: rect, textRect: textRect, fontSize: fontSize,
                           lineLimit: max(1, Int((textRect.height + fontSize * 0.001) / fontLineHeight)),
                           coverPadding: lineHeight * 0.06, vertical: nil,
-                          canRender: bounds.height <= textRect.height + fontSize * 0.01 && bounds.width <= textRect.width + fontSize * 0.01)
+                          canRender: bounds.height <= textRect.height + fontSize * 0.01 && bounds.width <= textRect.width + fontSize * 0.01, leading: leading)
     }
 
     private struct GlyphMetrics {
@@ -297,8 +301,8 @@ enum ScreenshotRendering {
 
     static func restorationsAsync(for document: TranslationDocument, showUnchanged: Bool = false) async -> [UUID: RestoredRegion] {
         guard let image = restorationImage(document.image) else { return [:] }
-        let blocks = document.blocks.filter { $0.shouldOverlay(showUnchanged: showUnchanged) }
-        let task = Task.detached(priority: .userInitiated) { restore(image, blocks: blocks) }
+        let all = document.blocks, blocks = all.filter { $0.shouldOverlay(showUnchanged: showUnchanged) }
+        let task = Task.detached(priority: .userInitiated) { restore(image, blocks: blocks, among: all) }
         return await withTaskCancellationHandler(operation: { await task.value }, onCancel: { task.cancel() })
     }
 
@@ -309,12 +313,13 @@ enum ScreenshotRendering {
         return try? ScreenshotInput.bounded(image).cgImage
     }
 
-    private nonisolated static func restore(_ image: CGImage, blocks: [RecognizedBlock]) -> [UUID: RestoredRegion] {
+    private nonisolated static func restore(_ image: CGImage, blocks: [RecognizedBlock], among all: [RecognizedBlock]) -> [UUID: RestoredRegion] {
+        let regions = all.filter { $0.placement == .overlay }
         var result: [UUID: RestoredRegion] = [:]
         var retainedPixels = 0
         for block in blocks where block.placement == .overlay {
             if Task.isCancelled { break }
-            let restored = autoreleasepool { restoreRegion(image, block: block) }
+            let restored = autoreleasepool { restoreRegion(image, block: block, neighbors: regions.filter { $0.id != block.id }.map(\.boundingBox)) }
             if let restored {
                 let pixels = restored.image.width * restored.image.height
                 // Bound accumulated patches too, not only each temporary crop.
@@ -327,7 +332,7 @@ enum ScreenshotRendering {
         return result
     }
 
-    private nonisolated static func restoreRegion(_ image: CGImage, block: RecognizedBlock) -> RestoredRegion? {
+    private nonisolated static func restoreRegion(_ image: CGImage, block: RecognizedBlock, neighbors: [CGRect]) -> RestoredRegion? {
         let width = CGFloat(image.width), height = CGFloat(image.height)
         let font = block.flow == .vertical ? block.originalColumnWidth * width : block.originalLineHeight * height
         let source = CGRect(x: block.boundingBox.minX * width, y: (1 - block.boundingBox.maxY) * height,
@@ -345,18 +350,17 @@ enum ScreenshotRendering {
             return true
         }
         guard rendered, !Task.isCancelled else { return nil }
-        let glyphs = (block.sourceGlyphBoxes ?? [block.boundingBox]).map {
-            CGRect(x: ($0.minX * width - rect.minX) * sx, y: ((1 - $0.maxY) * height - rect.minY) * sy,
-                   width: $0.width * width * sx, height: $0.height * height * sy).insetBy(dx: -1, dy: -1)
+        func local(_ box: CGRect) -> CGRect {
+            CGRect(x: (box.minX * width - rect.minX) * sx, y: ((1 - box.maxY) * height - rect.minY) * sy, width: box.width * width * sx, height: box.height * height * sy)
         }
+        let glyphs = (block.sourceGlyphBoxes ?? [block.boundingBox]).map { local($0).insetBy(dx: -1, dy: -1) }
         // Lettering on a plain background (speech bubbles, flat or softly
         // shaded areas) is cleared as whole islands, leaving clean paper and
         // intact outlines. Only textured surroundings use per-pixel repair,
         // which near a bubble's edge would smear the outside tone inwards.
         let glyphSize = font * min(sx, sy)
-        let box = CGRect(x: (source.minX - rect.minX) * sx, y: (source.minY - rect.minY) * sy, width: source.width * sx, height: source.height * sy)
-        let cleared = TextInkRestoration.removingIslands(pixels: bytes, width: w, height: h, source: box, glyphSize: glyphSize,
-                                                         slack: block.container == nil ? 0.3 : 0.8)
+        let cleared = TextInkRestoration.removingIslands(pixels: bytes, width: w, height: h, source: local(block.boundingBox), glyphSize: glyphSize,
+                                                         slack: block.container == nil ? 0.3 : 0.8, neighbors: neighbors.map(local))
         let patch = cleared.changedPixels > 0 ? cleared
             : TextInkRestoration.restore(pixels: bytes, width: w, height: h, glyphs: glyphs, glyphSize: glyphSize)
         guard patch.changedPixels > 0, !Task.isCancelled else { return nil }
@@ -401,7 +405,9 @@ enum ScreenshotRendering {
         // same pixel boundary so an opaque canvas cannot leave a black last row.
         let size = CGSize(width: ceil(naturalSize.width * format.scale) / format.scale,
                           height: ceil(naturalSize.height * format.scale) / format.scale)
-        let restorations = restorationImage(document.image).map { restore($0, blocks: document.blocks.filter { $0.shouldOverlay(showUnchanged: showUnchanged) }) } ?? [:]
+        let restorations = restorationImage(document.image).map {
+            restore($0, blocks: document.blocks.filter { $0.shouldOverlay(showUnchanged: showUnchanged) }, among: document.blocks)
+        } ?? [:]
         let layouts = textLayouts(for: document.blocks, canvasSize: size, textScale: textScale)
         return UIGraphicsImageRenderer(size: size, format: format).image { renderer in
             document.image.draw(in: CGRect(origin: .zero, size: size))

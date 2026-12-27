@@ -192,7 +192,7 @@ nonisolated enum AppleFonts {
             result.append(Entry(id: font.fontName, name: name ?? family, needsDownload: false))
         }
         let query = CTFontDescriptorCreateWithAttributes([kCTFontDownloadableAttribute: true] as CFDictionary)
-        let offered = CTFontDescriptorCreateMatchingFontDescriptors(query, [kCTFontDownloadableAttribute] as NSSet as CFSet) as? [CTFontDescriptor] ?? []
+        let offered = CTFontDescriptorCreateMatchingFontDescriptors(query, nil) as? [CTFontDescriptor] ?? []
         func text(_ descriptor: CTFontDescriptor, _ key: CFString) -> String? { CTFontDescriptorCopyAttribute(descriptor, key) as? String }
         func weight(_ descriptor: CTFontDescriptor) -> Double {
             (CTFontDescriptorCopyAttribute(descriptor, kCTFontTraitsAttribute) as? [String: Any])?[kCTFontWeightTrait as String] as? Double ?? 0
