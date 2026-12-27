@@ -179,33 +179,46 @@ nonisolated enum AppleFonts {
     /// Only fonts that can write `sample`: any other would leave the
     /// translation looking the same.
     static func writing(_ sample: String, language: String) -> [Entry] {
+        let installed = Set(UIFont.familyNames)
+        var result: [String: Entry] = [:]
+        let query = CTFontDescriptorCreateWithAttributes([kCTFontDownloadableAttribute: true] as CFDictionary)
+        for font in CTFontDescriptorCreateMatchingFontDescriptors(query, nil) as? [CTFontDescriptor] ?? [] {
+            guard let family = CTFontDescriptorCopyAttribute(font, kCTFontFamilyNameAttribute) as? String, isDownload(family, for: language),
+                  let id = CTFontDescriptorCopyAttribute(font, kCTFontNameAttribute) as? String else { continue }
+            let ready = isAvailable(id)
+            guard ready || !installed.contains(family), weightRank(id) < result[family].map({ weightRank($0.id) }) ?? .max else { continue }
+            let name = CTFontDescriptorCopyLocalizedAttribute(font, kCTFontFamilyNameAttribute, nil) as? String
+            result[family] = Entry(id: id, name: name ?? family, needsDownload: !ready)
+        }
         let characters = Array(sample.filter { !$0.isWhitespace }.utf16)
-        var families = Set<String>()
-        var result: [Entry] = []
-        for family in UIFont.familyNames {
-            families.insert(family)
+        for family in installed where result[family] == nil {
             let descriptor = UIFontDescriptor(fontAttributes: [.family: family, .traits: [UIFontDescriptor.TraitKey.weight: UIFont.Weight.semibold]])
             let font = UIFont(descriptor: descriptor, size: 12)
             var glyphs = [CGGlyph](repeating: 0, count: characters.count)
             guard font.familyName == family, CTFontGetGlyphsForCharacters(font as CTFont, characters, &glyphs, characters.count) else { continue }
             let name = CTFontCopyLocalizedName(font as CTFont, kCTFontFamilyNameKey, nil) as String?
-            result.append(Entry(id: font.fontName, name: name ?? family, needsDownload: false))
+            result[family] = Entry(id: font.fontName, name: name ?? family, needsDownload: false)
         }
-        let query = CTFontDescriptorCreateWithAttributes([kCTFontDownloadableAttribute: true] as CFDictionary)
-        let offered = CTFontDescriptorCreateMatchingFontDescriptors(query, nil) as? [CTFontDescriptor] ?? []
-        func text(_ descriptor: CTFontDescriptor, _ key: CFString) -> String? { CTFontDescriptorCopyAttribute(descriptor, key) as? String }
-        func weight(_ descriptor: CTFontDescriptor) -> Double {
-            (CTFontDescriptorCopyAttribute(descriptor, kCTFontTraitsAttribute) as? [String: Any])?[kCTFontWeightTrait as String] as? Double ?? 0
+        return result.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// Before its download a font tells neither its languages nor its
+    /// characters, only its name. iOS itself comes with few fonts for these
+    /// languages and with dozens for the others.
+    private static func isDownload(_ family: String, for language: String) -> Bool {
+        func starts(_ names: [String]) -> Bool { names.contains { family.hasPrefix($0) } }
+        switch language.prefix(2) {
+        case "zh": return family.hasSuffix(" SC") || ["Hiragino Sans GB", "STFangsong", "SimSong"].contains(family)
+        case "ja": return starts(["BIZ UD", "Klee", "Osaka", "Toppan Bunkyu", "Tsukushi", "YuGothic", "YuKyokasho", "YuMincho"])
+        case "ko": return starts(["AppleMyungjo", "BM ", "GungSeo", "HeadLineA", "Nanum", "PCMyungjo", "PilGi"])
+        default: return false
         }
-        let grouped = Dictionary(grouping: offered) { text($0, kCTFontFamilyNameAttribute) ?? "" }
-        for (family, faces) in grouped where !family.isEmpty && !family.hasPrefix(".") && !families.contains(family) {
-            guard let face = faces.min(by: { abs(weight($0) - 0.3) < abs(weight($1) - 0.3) }), let id = text(face, kCTFontNameAttribute),
-                  let languages = CTFontDescriptorCopyAttribute(face, kCTFontLanguagesAttribute) as? [String],
-                  languages.contains(where: { $0 == language || $0.hasPrefix(language + "-") }) else { continue }
-            let name = CTFontDescriptorCopyLocalizedAttribute(face, kCTFontFamilyNameAttribute, nil) as? String
-            result.append(Entry(id: id, name: name ?? family, needsDownload: true))
-        }
-        return result.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// Lower is closer to the semibold weight of translations.
+    private static func weightRank(_ name: String) -> Int {
+        if name.localizedCaseInsensitiveContains("extra") || name.contains("Black") || name.contains("Heavy") || name.contains("Mono") { return 100 }
+        return ["Semibold", "Demibold", "-DB", "Bold", "W6", "W5", "Medium", "Regular"].firstIndex { name.contains($0) } ?? 50
     }
 
     /// Makes a downloadable font usable in this process. iOS keeps the file

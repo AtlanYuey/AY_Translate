@@ -936,11 +936,25 @@ final class InterfaceAndServiceTests: XCTestCase {
         let english = await Task.detached { AppleFonts.writing("Keep the layout", language: "en") }.value
         let list = XCTAttachment(string: "zh-Hans\n" + chinese.map { "\($0.name) \($0.id) \($0.needsDownload)" }.joined(separator: "\n") + "\n\nen\n" + english.map { "\($0.name) \($0.id) \($0.needsDownload)" }.joined(separator: "\n"))
         list.name = "苹果字体列表"; list.lifetime = .keepAlways; add(list)
-        let offered = CTFontDescriptorCreateMatchingFontDescriptors(CTFontDescriptorCreateWithAttributes([kCTFontDownloadableAttribute: true] as CFDictionary), nil) as? [CTFontDescriptor] ?? []
-        let raw = XCTAttachment(string: "\(offered.count)\n" + offered.map { font in
-            [kCTFontNameAttribute, kCTFontFamilyNameAttribute, kCTFontDownloadedAttribute, kCTFontLanguagesAttribute].map { String(describing: CTFontDescriptorCopyAttribute(font, $0) as Any).replacingOccurrences(of: "\n", with: "") }.joined(separator: " | ")
-        }.joined(separator: "\n"))
-        raw.name = "苹果可下载字体"; raw.lifetime = .keepAlways; add(raw)
+        let downloads = chinese.filter(\.needsDownload)
+        XCTAssertGreaterThan(downloads.count, 10, "Apple offers many Chinese fonts for download")
+        // Apple's server decides whether this works, so it is only recorded.
+        if let kaiti = downloads.first(where: { $0.id.hasPrefix("STKaiti") }) {
+            let answered = XCTestExpectation(description: "download")
+            let download = Task {
+                let usable = await AppleFonts.activate(kaiti.id)
+                answered.fulfill()
+                return usable
+            }
+            var result = "no answer"
+            if await XCTWaiter().fulfillment(of: [answered], timeout: 90) == .completed { result = await download.value ? "usable" : "failed" }
+            if result == "usable" {
+                settings.overlayFont = .apple(kaiti.id)
+                XCTAssertEqual(fonts("你好"), [kaiti.id])
+            }
+            let note = XCTAttachment(string: kaiti.id + ": " + result)
+            note.name = "苹果字体下载"; note.lifetime = .keepAlways; add(note)
+        }
         let pingFang = try XCTUnwrap(chinese.first { $0.id.hasPrefix("PingFangSC") })
         XCTAssertGreaterThan(english.count, 20)
         settings.overlayFont = .apple(pingFang.id)
