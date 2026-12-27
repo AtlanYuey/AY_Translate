@@ -185,10 +185,7 @@ nonisolated enum VisionTextRecognizer {
             let detection = VNDetectTextRectanglesRequest()
             detection.reportCharacterBoxes = true
             detection.preferBackgroundProcessing = true
-            detection.usesCPUOnly = cpuOnly
-            #if targetEnvironment(simulator) || os(macOS)
-            detection.usesCPUOnly = true
-            #endif
+            if cpuOnly || Self.alwaysOnCPU { detection.keepOnCPU() }
             try? VNImageRequestHandler(cgImage: detectionImage ?? image).perform([detection])
             try Task.checkCancellation()
             let detected = VerticalOCRGeometry.columns((detection.results ?? []).flatMap { $0.characterBoxes ?? [] }.map(\.boundingBox), imageSize: size)
@@ -450,10 +447,7 @@ nonisolated enum VisionTextRecognizer {
                 let detection = VNDetectTextRectanglesRequest()
                 detection.reportCharacterBoxes = true
                 detection.preferBackgroundProcessing = true
-                detection.usesCPUOnly = cpuOnly
-                #if targetEnvironment(simulator) || os(macOS)
-                detection.usesCPUOnly = true
-                #endif
+                if cpuOnly || Self.alwaysOnCPU { detection.keepOnCPU() }
                 // A supplemental detector failure must not discard successful OCR.
                 try? VNImageRequestHandler(cgImage: cgImage).perform([detection])
                 let glyphBoxes = (detection.results ?? []).flatMap { $0.characterBoxes ?? [] }.map(\.boundingBox)
@@ -547,11 +541,19 @@ nonisolated enum VisionTextRecognizer {
         } }
     }
 
+    /// Simulators and the Mac test runs have no dependable GPU for Vision.
+    private nonisolated static var alwaysOnCPU: Bool {
+        #if targetEnvironment(simulator) || os(macOS)
+        true
+        #else
+        false
+        #endif
+    }
+
     private nonisolated static func read(_ image: CGImage, language: String?, region: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1), originalSize: CGSize? = nil, cpuOnly: Bool = false, languageCorrection: Bool = true) throws -> [RecognizedBlock] {
         return try autoreleasepool {
         let request = VNRecognizeTextRequest()
         request.preferBackgroundProcessing = true
-        request.usesCPUOnly = cpuOnly
         request.recognitionLevel = .accurate
         request.minimumTextHeight = 0.0025 // Vision's 1/32 default drops small print.
         request.usesLanguageCorrection = languageCorrection
@@ -560,9 +562,7 @@ nonisolated enum VisionTextRecognizer {
         let desired = language.map { [$0] } ?? (Locale.preferredLanguages + ["en-US", "ja-JP", "zh-Hans", "zh-Hant", "ko-KR", "es-ES", "fr-FR", "de-DE", "it-IT", "pt-PT", "ru-RU", "ar-SA"])
         let selected = desired.compactMap { code in supported.first { $0 == code || $0.hasPrefix(code + "-") || code.hasPrefix($0 + "-") } }
         if !selected.isEmpty { request.recognitionLanguages = selected.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } } }
-        #if targetEnvironment(simulator) || os(macOS)
-        request.usesCPUOnly = true
-        #endif
+        if cpuOnly || Self.alwaysOnCPU { request.keepOnCPU() }
         try VNImageRequestHandler(cgImage: image).perform([request])
         let imageSize = originalSize ?? CGSize(width: image.width, height: image.height)
         return (request.results ?? []).compactMap { observation in
@@ -647,6 +647,17 @@ nonisolated enum VisionTextRecognizer {
             return true
         }
         return rendered ? (bytes, width, height) : nil
+    }
+}
+
+private nonisolated extension VNRequest {
+    /// Less memory than the GPU or Neural Engine, at the cost of time.
+    func keepOnCPU() {
+        for (stage, devices) in (try? supportedComputeStageDevices) ?? [:] {
+            if let cpu = devices.first(where: { if case .cpu = $0 { return true }; return false }) {
+                setComputeDevice(cpu, for: stage)
+            }
+        }
     }
 }
 

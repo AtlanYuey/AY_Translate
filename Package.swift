@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "ScreenTranslationCore",
-    platforms: [.macOS(.v13), .iOS(.v17)],
+    platforms: [.macOS(.v14), .iOS(.v17)],
     products: [.library(name: "ScreenTranslationCore", targets: ["ScreenTranslationCore"])],
     targets: [
         .target(name: "ScreenTranslationCore", path: "ScreenTranslate/Core", swiftSettings: [.defaultIsolation(MainActor.self)]),

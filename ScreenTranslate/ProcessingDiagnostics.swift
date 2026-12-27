@@ -159,7 +159,7 @@ struct ProcessingDiagnosticsView: View {
                 ForEach(entries) { entry in
                     VStack(alignment: .leading, spacing: 3) {
                         HStack {
-                            (Text(entry.started, style: .date) + Text(" ") + Text(entry.started, style: .time)).font(.subheadline)
+                            Text("\(Text(entry.started, style: .date)) \(Text(entry.started, style: .time))").font(.subheadline)
                             Spacer()
                             Text(settings.text(status(entry.outcome))).font(.subheadline).foregroundStyle(entry.outcome == "completed" ? Color.secondary : Color.orange)
                         }

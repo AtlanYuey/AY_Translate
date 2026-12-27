@@ -41,7 +41,7 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
           run-id: ${{ inputs.inspect_run_id }}
@@ -69,7 +69,7 @@ jobs:
               except subprocess.SubprocessError as error:
                   print('::warning::Could not decode one unified log archive:', error)
           PYTHON
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: inspection-${{ inputs.inspect_run_id }}-${{ github.run_id }}
@@ -89,7 +89,7 @@ jobs:
       version: ${{ steps.metadata.outputs.version }}
       ipa_name: ${{ steps.metadata.outputs.ipa_name }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check runner and SDK prerequisites
         shell: bash
@@ -119,7 +119,7 @@ jobs:
 
       - name: Upload OCR timing and core regression evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ocr-core-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -180,7 +180,7 @@ jobs:
           echo "Download AY-Translate-$VERSION-unsigned from this run's Artifacts. It contains $IPA_NAME and its SHA-256 checksum. Sign it yourself before installing on a physical iPhone." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload IPA artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: AY-Translate-${{ steps.metadata.outputs.version }}-unsigned
           path: |
@@ -254,7 +254,7 @@ jobs:
 
       - name: Upload native rendering evidence before UI automation
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: native-rendering-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -368,7 +368,7 @@ jobs:
 
       - name: Upload validation reports even on failure
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: validation-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -401,14 +401,14 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Run the production recognizer on real Japanese and small text
         shell: bash
         run: |
           set -euo pipefail
           xcodebuild -version
           swift test --jobs 3 --filter VisionCoreTests 2>&1 | tee "$RUNNER_TEMP/vision-core-tests.log"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: native-vision-${{ github.run_id }}-${{ github.run_attempt }}
@@ -428,7 +428,7 @@ jobs:
       matrix:
         device: [iPad, iPhone Duo]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Choose an available simulator
         id: simulator
         shell: bash
@@ -466,7 +466,7 @@ jobs:
           if [[ -d "$RUNNER_TEMP/iPadResults.xcresult" ]]; then
             xcrun xcresulttool export attachments --path "$RUNNER_TEMP/iPadResults.xcresult" --output-path "$RUNNER_TEMP/ipad-screenshots"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: layout-${{ matrix.device }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -486,7 +486,7 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Test the whole core, reading real pictures with Vision
         shell: bash
         run: |
@@ -514,7 +514,7 @@ jobs:
           if [[ -d "$RUNNER_TEMP/MinimumResults.xcresult" ]]; then
             xcrun xcresulttool export attachments --path "$RUNNER_TEMP/MinimumResults.xcresult" --output-path "$RUNNER_TEMP/minimum-screenshots" || true
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: minimum-${{ github.run_id }}-${{ github.run_attempt }}
@@ -532,8 +532,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: AY-Translate-${{ needs.build.outputs.version }}-unsigned
       - name: Publish tagged release

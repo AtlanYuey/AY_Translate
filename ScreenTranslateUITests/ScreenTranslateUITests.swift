@@ -146,7 +146,27 @@ final class ScreenTranslateUITests: XCTestCase {
         app.launchArguments = ["--ui-test-reset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         defer { XCUIDevice.shared.orientation = .portrait }
-        for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
+        let orientations: [UIDeviceOrientation] = [.portrait, .landscapeLeft]
+        #if compiler(>=6.4)
+        // A foldable changes display and shape with its hinge, so its window
+        // need not be taller than wide in portrait. Every pose is reviewed.
+        if let hinge = XCUIDevice.shared.hinge {
+            defer { hinge.angle = 0 }
+            var areas: [String: CGFloat] = [:]
+            for (pose, angle) in [("closed", 0), ("open", CGFloat.pi), ("half open", CGFloat.pi / 2)] {
+                hinge.angle = angle
+                for orientation in orientations {
+                    XCUIDevice.shared.orientation = orientation
+                    let size = settledWindow(of: app).size
+                    if orientation == .portrait { areas[pose] = size.width * size.height }
+                    reviewSettings(app, name: "\(pose)-\(orientation.rawValue)")
+                }
+            }
+            XCTAssertGreaterThan(areas["open"] ?? 0, (areas["closed"] ?? 0) * 1.3, "Opening the device must move the app to the large display")
+            return
+        }
+        #endif
+        for orientation in orientations {
             XCUIDevice.shared.orientation = orientation
             let landscape = orientation == .landscapeLeft
             let rotated = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
@@ -154,25 +174,41 @@ final class ScreenTranslateUITests: XCTestCase {
                 return landscape ? frame.width > frame.height : frame.height > frame.width
             }, object: nil)
             XCTAssertEqual(XCTWaiter.wait(for: [rotated], timeout: 20), .completed, "The window must finish rotating before reviewing its layout")
-            let settings = app.buttons["Settings"].firstMatch
-            XCTAssertTrue(settings.waitForExistence(timeout: 20))
-            settings.tap()
-            let source = app.staticTexts["OCR Engine"].firstMatch
-            XCTAssertTrue(source.waitForExistence(timeout: 10))
-            XCTAssertTrue(source.isHittable)
-            XCTAssertGreaterThanOrEqual(source.frame.minX, app.frame.minX)
-            XCTAssertLessThanOrEqual(source.frame.maxX, app.frame.maxX)
-            // LabeledContent exposes the combined title and value, not a
-            // separate StaticText for its trailing value, on iPadOS 26.
-            let value = app.staticTexts["OCR Engine, Apple Vision · Free"].firstMatch
-            XCTAssertTrue(value.waitForExistence(timeout: 10), app.debugDescription)
-            XCTAssertTrue(value.isHittable)
-            XCTAssertLessThanOrEqual(value.frame.maxX, app.windows.firstMatch.frame.maxX, "Trailing controls must remain in the visible window")
-            let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-            capture.name = "设备横竖屏-\(orientation.rawValue)"; capture.lifetime = .keepAlways; add(capture)
-            let dimensions = XCTAttachment(string: "orientation=\(orientation.rawValue); window=\(app.windows.firstMatch.frame); app=\(app.frame); trailingValue=\(value.frame)")
-            dimensions.name = "横竖屏窗口与边界-\(orientation.rawValue)"; dimensions.lifetime = .keepAlways; add(dimensions)
+            reviewSettings(app, name: "\(orientation.rawValue)")
         }
+    }
+
+    /// The window's frame once it has stopped changing for two seconds.
+    private func settledWindow(of app: XCUIApplication) -> CGRect {
+        var last = app.windows.firstMatch.frame, steady = 0
+        for _ in 0..<20 where steady < 2 {
+            RunLoop.current.run(until: Date().addingTimeInterval(1))
+            let frame = app.windows.firstMatch.frame
+            steady = frame == last ? steady + 1 : 0
+            last = frame
+        }
+        return last
+    }
+
+    private func reviewSettings(_ app: XCUIApplication, name: String) {
+        let settings = app.buttons["Settings"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 20), name)
+        settings.tap()
+        let source = app.staticTexts["OCR Engine"].firstMatch
+        XCTAssertTrue(source.waitForExistence(timeout: 10), name)
+        XCTAssertTrue(source.isHittable, name)
+        XCTAssertGreaterThanOrEqual(source.frame.minX, app.frame.minX, name)
+        XCTAssertLessThanOrEqual(source.frame.maxX, app.frame.maxX, name)
+        // LabeledContent exposes the combined title and value, not a
+        // separate StaticText for its trailing value, on iPadOS 26.
+        let value = app.staticTexts["OCR Engine, Apple Vision · Free"].firstMatch
+        XCTAssertTrue(value.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(value.isHittable, name)
+        XCTAssertLessThanOrEqual(value.frame.maxX, app.windows.firstMatch.frame.maxX, "Trailing controls must remain in the visible window: \(name)")
+        let capture = XCTAttachment(screenshot: app.screenshot())
+        capture.name = "设备横竖屏-\(name)"; capture.lifetime = .keepAlways; add(capture)
+        let dimensions = XCTAttachment(string: "pose=\(name); window=\(app.windows.firstMatch.frame); app=\(app.frame); trailingValue=\(value.frame)")
+        dimensions.name = "横竖屏窗口与边界-\(name)"; dimensions.lifetime = .keepAlways; add(dimensions)
     }
 
     private func openExtension(_ app: XCUIApplication, source: XCUIElement) -> Bool {

@@ -545,6 +545,7 @@ struct EngineSelectionView: View {
                 Text(LocalizedStringKey(profile == .ocr ? "Only services with image input enabled are offered for OCR." : "Keys, prices and spending limits are set per service."))
             }
         }
+        .modifier(ServiceReordering(move: moveServices))
         .navigationTitle(LocalizedStringKey(profile == .ocr ? "OCR Engine" : "Translation Engine"))
         .sheet(item: $editing) { service in
             NavigationStack { AIServiceEditor(service: service) }
@@ -562,14 +563,7 @@ struct EngineSelectionView: View {
 
     private var orderSection: some View {
         Section {
-            ForEach(Array(chain.enumerated()), id: \.element.id) { index, service in
-                row(service, at: index)
-            }
-            .onMove { offsets, destination in
-                var ids = chain.map(\.id)
-                ids.move(fromOffsets: offsets, toOffset: destination)
-                setChain(ids)
-            }
+            orderedRows
             addMenu
             HStack(spacing: 10) {
                 number(chain.count + 1)
@@ -580,6 +574,35 @@ struct EngineSelectionView: View {
         } header: { Text("Order of Use") } footer: {
             Text("Touch and hold a service, then drag it to change the order. Swipe left to remove it. The first one is used; when it fails or reaches its spending limit the next one takes over, and you are told. The on-device engine is free and always last.")
         }
+    }
+
+    /// iOS 27 reorders by identity, so a change arriving from iCloud during the
+    /// drag cannot move the wrong service. iOS 26 reports row numbers instead.
+    @ViewBuilder private var orderedRows: some View {
+        let rows = ForEach(chain) { service in
+            row(service, at: chain.firstIndex { $0.id == service.id } ?? 0)
+        }
+        #if compiler(>=6.4)
+        if #available(iOS 27.0, *) { rows.reorderable() } else { rows.onMove(perform: moveRows) }
+        #else
+        rows.onMove(perform: moveRows)
+        #endif
+    }
+
+    private func moveRows(_ offsets: IndexSet, to destination: Int) {
+        var ids = chain.map(\.id)
+        ids.move(fromOffsets: offsets, toOffset: destination)
+        setChain(ids)
+    }
+
+    /// `target` is the service the moved ones were dropped in front of; none
+    /// means the end of the order.
+    private func moveServices(_ moved: [UUID], before target: UUID?) {
+        if let target, moved.contains(target) { return }
+        var ids = chain.map(\.id).filter { !moved.contains($0) }
+        let index = target.flatMap { id in ids.firstIndex(of: id) } ?? ids.endIndex
+        ids.insert(contentsOf: moved, at: index)
+        setChain(ids)
     }
 
     private func number(_ value: Int) -> some View {
@@ -669,6 +692,25 @@ struct EngineSelectionView: View {
     private func setChain(_ ids: [UUID]) {
         do { try settings.setChain(ids, for: profile) }
         catch { self.error = error.localizedDescription }
+    }
+}
+
+private struct ServiceReordering: ViewModifier {
+    let move: ([UUID], UUID?) -> Void
+
+    func body(content: Content) -> some View {
+        #if compiler(>=6.4)
+        if #available(iOS 27.0, *) {
+            content.reorderContainer(for: SavedAIService.self) { change in
+                switch change.destination.position {
+                case .before(let id): move(change.sources, id)
+                case .end: move(change.sources, nil)
+                }
+            }
+        } else { content }
+        #else
+        content
+        #endif
     }
 }
 

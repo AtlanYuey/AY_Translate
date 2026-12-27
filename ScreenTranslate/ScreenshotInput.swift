@@ -6,7 +6,7 @@ import UIKit
 /// it can kill the extension before an error can be displayed.
 @MainActor
 enum ScreenshotInput {
-    static let maximumDimension: CGFloat = 3072
+    nonisolated static let maximumDimension: CGFloat = 3072
     static var importDimension: CGFloat {
         guard ProcessingMemory.isExtension else { return maximumDimension }
         return ProcessingMemory.isConstrained ? 2048 : 2560
