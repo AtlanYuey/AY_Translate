@@ -151,6 +151,7 @@ final class ScreenTranslateUITests: XCTestCase {
         // A foldable changes display and shape with its hinge, so its window
         // need not be taller than wide in portrait. Every pose is reviewed.
         if let hinge = XCUIDevice.shared.hinge {
+            executionTimeAllowance = 600
             defer { hinge.angle = 0 }
             var areas: [String: CGFloat] = [:]
             for (pose, angle) in [("closed", 0), ("open", CGFloat.pi), ("half open", CGFloat.pi / 2)] {
@@ -205,7 +206,7 @@ final class ScreenTranslateUITests: XCTestCase {
         XCTAssertTrue(value.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(value.isHittable, name)
         XCTAssertLessThanOrEqual(value.frame.maxX, app.windows.firstMatch.frame.maxX, "Trailing controls must remain in the visible window: \(name)")
-        let capture = XCTAttachment(screenshot: app.screenshot())
+        let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         capture.name = "设备横竖屏-\(name)"; capture.lifetime = .keepAlways; add(capture)
         let dimensions = XCTAttachment(string: "pose=\(name); window=\(app.windows.firstMatch.frame); app=\(app.frame); trailingValue=\(value.frame)")
         dimensions.name = "横竖屏窗口与边界-\(name)"; dimensions.lifetime = .keepAlways; add(dimensions)

@@ -16,6 +16,10 @@ on:
         description: "Optional: export diagnostics from an existing validation artifact instead of rebuilding"
         type: string
         required: false
+      only_layout:
+        description: "Only check the iPad and iPhone Duo layouts"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -81,7 +85,7 @@ jobs:
           retention-days: 7
 
   build:
-    if: inputs.inspect_run_id == ''
+    if: inputs.inspect_run_id == '' && !inputs.only_layout
     name: Test and build unsigned IPA
     runs-on: ${{ inputs.runner || 'xcode-27' }}
     timeout-minutes: 60
@@ -394,7 +398,7 @@ jobs:
           retention-days: 14
 
   vision:
-    if: inputs.inspect_run_id == ''
+    if: inputs.inspect_run_id == '' && !inputs.only_layout
     name: Verify native Vision on macOS 15 Intel
     runs-on: macos-15-intel
     timeout-minutes: 15
@@ -429,6 +433,18 @@ jobs:
         device: [iPad, iPhone Duo]
     steps:
       - uses: actions/checkout@v7
+      # Earlier simulators refuse to fold, and the runner image has none newer.
+      - name: Install the iOS 27.3 simulator
+        if: matrix.device == 'iPhone Duo'
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -downloadPlatform iOS 2>&1 | tail -n 5
+          xcrun simctl list runtimes
+          for RUNTIME in $(xcrun simctl list runtimes --json | python3 -c 'import json,sys; print(*[r["identifier"] for r in json.load(sys.stdin)["runtimes"] if r["isAvailable"] and r["version"].startswith("27.3") and "iOS" in r["identifier"]])'); do
+            xcrun simctl create "iPhone Duo" com.apple.CoreSimulator.SimDeviceType.iPhone-Duo "$RUNTIME" || true
+          done
       - name: Choose an available simulator
         id: simulator
         shell: bash
@@ -479,7 +495,7 @@ jobs:
           retention-days: 14
 
   minimum:
-    if: inputs.inspect_run_id == ''
+    if: inputs.inspect_run_id == '' && !inputs.only_layout
     name: Every test on iOS 26 with Xcode 26
     runs-on: macos-26
     timeout-minutes: 75
