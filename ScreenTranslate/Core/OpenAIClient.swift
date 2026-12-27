@@ -364,6 +364,7 @@ nonisolated struct OpenAIClient: Sendable {
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         if !key.isEmpty { request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization") }
         let plan = configuration.usesChatGPTPlan
+        if plan { request.setValue("text/event-stream", forHTTPHeaderField: "Accept") }
         let modelID = configuration.model.lowercased().split(separator: "/").last.map(String.init) ?? ""
         var body = plan
             ? ChatGPTPlan.body(model: configuration.requestModelID, rules: system, content: content.map(\.planInput))

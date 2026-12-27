@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 /// Tries a service with sample text or a sample image before it is saved.
