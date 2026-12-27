@@ -228,7 +228,7 @@ nonisolated struct OpenAIClient: Sendable {
             while let outcome = try await group.next() {
                 translated.merge(outcome.translations) { _, new in new }
                 if let error = outcome.error, failure == nil || (failure as? AIServiceError) == .incompleteTranslation { failure = error }
-                if next < batches.count { enqueue() }
+                if next < batches.count, (failure as? AIServiceError)?.concernsPlan != true { enqueue() }
             }
         }
         try Task.checkCancellation()
@@ -363,26 +363,11 @@ nonisolated struct OpenAIClient: Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         if !key.isEmpty { request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization") }
-        let encoded = try JSONEncoder().encode(ChatRequest(model: configuration.requestModelID, messages: [
-            Message(role: "system", content: [.text(system)]), Message(role: "user", content: content)
-        ], max_tokens: maxTokens))
-        var body = try JSONSerialization.jsonObject(with: encoded) as! [String: Any]
-        let parameters = try configuration.requestOptions?.parameters() ?? [:]
+        let plan = configuration.usesChatGPTPlan
         let modelID = configuration.model.lowercased().split(separator: "/").last.map(String.init) ?? ""
-        // OpenAI itself accepts the newer field for every chat model; elsewhere
-        // (gateways) it is needed for OpenAI's reasoning models only.
-        let modernOpenAI = configuration.isOfficialOpenAIEndpoint || Self.isOpenAIReasoningModel(modelID)
-        if modernOpenAI && parameters["max_tokens"] == nil && parameters["max_completion_tokens"] == nil {
-            body["max_completion_tokens"] = body.removeValue(forKey: "max_tokens")
-        }
-        // Modern reasoning models use max_completion_tokens; never send both.
-        if parameters["max_completion_tokens"] != nil { body.removeValue(forKey: "max_tokens") }
-        body.merge(parameters) { _, custom in custom }
-        if body["response_format"] == nil && (configuration.isGoogleCompatibilityEndpoint || configuration.isOfficialOpenAIEndpoint) {
-            // These compatible APIs support JSON mode. Keep the output
-            // contract fixed even when a model normally answers with prose.
-            body["response_format"] = ["type": "json_object"]
-        }
+        var body = plan
+            ? ChatGPTPlan.body(model: configuration.requestModelID, rules: system, content: content.map(\.planInput))
+            : try Self.chatBody(configuration: configuration, modelID: modelID, system: system, content: content, maxTokens: maxTokens)
         // Current models reason before answering unless told otherwise. That
         // hidden reasoning is charged against the output limit (a page
         // transcription was cut off) and multiplies the waiting time, without
@@ -409,6 +394,8 @@ nonisolated struct OpenAIClient: Sendable {
             }
             try Task.checkCancellation()
             guard let http = response as? HTTPURLResponse else { break }
+            if plan, http.statusCode >= 400, let refusal = ChatGPTPlan.refusal(code: ChatGPTPlan.errorCode(in: data), status: http.statusCode),
+               refusal.concernsPlan { throw refusal }
             if !light.isEmpty, !withdrewEffort, http.statusCode == 400 || http.statusCode == 422 {
                 withdrewEffort = true
                 for field in light.keys { body.removeValue(forKey: field) }
@@ -423,7 +410,9 @@ nonisolated struct OpenAIClient: Sendable {
         guard let response = response as? HTTPURLResponse else { throw AIServiceError.invalidResponse }
         guard (200..<300).contains(response.statusCode) else { throw AIServiceError.http(response.statusCode) }
         if withdrewEffort { Self.reasoningRejections.insert(reasoningIdentity) }
-        guard data.count <= 2_000_000 else { throw AIServiceError.responseTooLarge }
+        // A stream wraps every few characters in an event of its own.
+        guard data.count <= (plan ? 16_000_000 : 2_000_000) else { throw AIServiceError.responseTooLarge }
+        if plan { return try Self.decodeJSONPayload(Output.self, from: ChatGPTPlan.answer(in: data, meter: meter)) }
         do {
             let chat = try JSONDecoder().decode(ChatResponse.self, from: data)
             // Charged whether or not the answer turns out to be usable.
@@ -439,6 +428,29 @@ nonisolated struct OpenAIClient: Sendable {
             throw AIServiceError.invalidResponse
         }
     }
+
+    private static func chatBody(configuration: AIServiceConfiguration, modelID: String, system: String, content: [ContentPart], maxTokens: Int) throws -> [String: Any] {
+        let encoded = try JSONEncoder().encode(ChatRequest(model: configuration.requestModelID, messages: [
+            Message(role: "system", content: [.text(system)]), Message(role: "user", content: content)
+        ], max_tokens: maxTokens))
+        var body = try JSONSerialization.jsonObject(with: encoded) as! [String: Any]
+        let parameters = try configuration.requestOptions?.parameters() ?? [:]
+        // OpenAI itself accepts the newer field for every chat model; elsewhere
+        // (gateways) it is needed for OpenAI's reasoning models only.
+        let modernOpenAI = configuration.isOfficialOpenAIEndpoint || isOpenAIReasoningModel(modelID)
+        if modernOpenAI && parameters["max_tokens"] == nil && parameters["max_completion_tokens"] == nil {
+            body["max_completion_tokens"] = body.removeValue(forKey: "max_tokens")
+        }
+        // Modern reasoning models use max_completion_tokens; never send both.
+        if parameters["max_completion_tokens"] != nil { body.removeValue(forKey: "max_tokens") }
+        body.merge(parameters) { _, custom in custom }
+        if body["response_format"] == nil && (configuration.isGoogleCompatibilityEndpoint || configuration.isOfficialOpenAIEndpoint) {
+            // These compatible APIs support JSON mode. Keep the output
+            // contract fixed even when a model normally answers with prose.
+            body["response_format"] = ["type": "json_object"]
+        }
+        return body
+    }
 }
 
 extension OpenAIClient {
@@ -451,6 +463,12 @@ extension OpenAIClient {
     /// use. Empty when the user chose a reasoning setting (preset or custom
     /// JSON) or when the provider's switch is not known.
     nonisolated static func lightReasoning(configuration: AIServiceConfiguration, modelID: String, body: [String: Any]) -> [String: Any] {
+        if configuration.usesChatGPTPlan {
+            // JSON mode belongs to the same retry: the answer is understood
+            // without it, should a model on this route refuse it.
+            let format: [String: Any] = ["text": ["format": ["type": "json_object"]]]
+            return isOpenAIReasoningModel(modelID) ? format.merging(["reasoning": ["effort": "low"]]) { first, _ in first } : format
+        }
         let chosen = ["reasoning_effort", "reasoning", "thinking", "enable_thinking", "extra_body", "thinking_config"]
         guard !chosen.contains(where: { body[$0] != nil }), let host = try? configuration.endpoint().host?.lowercased() else { return [:] }
         switch host {
@@ -572,6 +590,12 @@ private nonisolated enum ContentPart: Encodable {
     case text(String), image(String)
     private enum CodingKeys: String, CodingKey { case type, text, image_url }
     private struct ImageURL: Encodable { let url: String }
+    var planInput: [String: String] {
+        switch self {
+        case .text(let text): ["type": "input_text", "text": text]
+        case .image(let url): ["type": "input_image", "image_url": url]
+        }
+    }
     func encode(to encoder: Encoder) throws {
         var values = encoder.container(keyedBy: CodingKeys.self)
         switch self {

@@ -27742,6 +27742,1700 @@
           }
         }
       }
+    },
+    "AI requests to this service are answered by your ChatGPT plan. You can check them, and set a limit for this app, in ChatGPT’s usage settings.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تتم الإجابة على طلبات الذكاء الاصطناعي لهذه الخدمة ضمن اشتراكك في ChatGPT. يمكنك مراجعتها وتعيين حد لهذا التطبيق في إعدادات الاستخدام في ChatGPT."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KI-Anfragen an diesen Dienst werden über deinen ChatGPT-Tarif beantwortet. In den Nutzungseinstellungen von ChatGPT kannst du sie einsehen und ein Limit für diese App festlegen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI requests to this service are answered by your ChatGPT plan. You can check them, and set a limit for this app, in ChatGPT’s usage settings."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las solicitudes de IA a este servicio se responden con tu plan de ChatGPT. Puedes consultarlas y fijar un límite para esta app en los ajustes de uso de ChatGPT."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les requêtes d’IA envoyées à ce service sont traitées avec votre forfait ChatGPT. Vous pouvez les consulter et fixer une limite pour cette app dans les réglages d’utilisation de ChatGPT."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le richieste IA a questo servizio vengono gestite con il tuo piano ChatGPT. Puoi controllarle e impostare un limite per questa app nelle impostazioni di utilizzo di ChatGPT."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このサービスへのAIリクエストには、ご利用中のChatGPTプランが使われます。ChatGPTの使用量設定で確認でき、このアプリの上限も設定できます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 서비스에 보내는 AI 요청은 사용 중인 ChatGPT 요금제로 처리됩니다. ChatGPT의 사용량 설정에서 확인하고 이 앱의 한도를 설정할 수 있습니다."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As solicitações de IA a este serviço são respondidas pelo seu plano do ChatGPT. Você pode consultá-las e definir um limite para este app nos ajustes de uso do ChatGPT."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запросы ИИ к этому сервису выполняются в рамках вашего тарифа ChatGPT. Просмотреть их и задать лимит для этого приложения можно в настройках использования ChatGPT."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发往此服务的 AI 请求由你的 ChatGPT 会员额度处理。可在 ChatGPT 的用量设置中查看，也可以为本 App 单独设置上限。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "傳送到此服務的 AI 請求由你的 ChatGPT 方案額度處理。你可以在 ChatGPT 的用量設定中查看，也可以為本 App 單獨設定上限。"
+          }
+        }
+      }
+    },
+    "Answered by your own ChatGPT plan. Claude and Gemini plans cannot be used this way; add those with an API key.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تتم الإجابة ضمن اشتراكك الخاص في ChatGPT. لا يمكن استخدام اشتراكات Claude وGemini بهذه الطريقة؛ أضفها بمفتاح API."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wird über deinen eigenen ChatGPT-Tarif beantwortet. Claude- und Gemini-Abos lassen sich so nicht nutzen; füge diese mit einem API-Schlüssel hinzu."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Answered by your own ChatGPT plan. Claude and Gemini plans cannot be used this way; add those with an API key."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Responde tu propio plan de ChatGPT. Los planes de Claude y Gemini no se pueden usar así; añádelos con una clave de API."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réponses fournies par votre propre forfait ChatGPT. Les forfaits Claude et Gemini ne peuvent pas être utilisés ainsi ; ajoutez-les avec une clé API."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Risponde il tuo piano ChatGPT. I piani Claude e Gemini non si possono usare in questo modo: aggiungili con una chiave API."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ご自身のChatGPTプランで応答します。ClaudeとGeminiのプランはこの方法では使えません。APIキーで追加してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "본인의 ChatGPT 요금제로 응답합니다. Claude와 Gemini 요금제는 이 방식으로 사용할 수 없으므로 API 키로 추가하세요."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Respondido pelo seu próprio plano do ChatGPT. Os planos do Claude e do Gemini não podem ser usados assim; adicione-os com uma chave de API."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отвечает ваш собственный тариф ChatGPT. Подписки Claude и Gemini так использовать нельзя: добавьте их с ключом API."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用你自己的 ChatGPT 会员额度。Claude 和 Gemini 会员无法这样使用，请用 API Key 添加。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用你自己的 ChatGPT 方案額度。Claude 和 Gemini 方案無法這樣使用，請用 API Key 新增。"
+          }
+        }
+      }
+    },
+    "ChatGPT Account": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حساب ChatGPT"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ChatGPT-Account"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ChatGPT Account"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuenta de ChatGPT"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compte ChatGPT"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Account ChatGPT"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ChatGPTアカウント"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ChatGPT 계정"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conta do ChatGPT"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Аккаунт ChatGPT"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ChatGPT 账号"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ChatGPT 帳號"
+          }
+        }
+      }
+    },
+    "ChatGPT plan usage is not available for this account or region.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "استخدام اشتراك ChatGPT غير متاح لهذا الحساب أو هذه المنطقة."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Nutzung des ChatGPT-Tarifs ist für diesen Account oder diese Region nicht verfügbar."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ChatGPT plan usage is not available for this account or region."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El uso del plan de ChatGPT no está disponible para esta cuenta o región."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’utilisation du forfait ChatGPT n’est pas disponible pour ce compte ou cette région."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’uso del piano ChatGPT non è disponibile per questo account o questa regione."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このアカウントまたは地域ではChatGPTプランを利用できません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 계정 또는 지역에서는 ChatGPT 요금제를 사용할 수 없습니다."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O uso do plano do ChatGPT não está disponível para esta conta ou região."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Использование тарифа ChatGPT недоступно для этого аккаунта или региона."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此账号或所在地区无法使用 ChatGPT 会员额度。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此帳號或所在地區無法使用 ChatGPT 方案額度。"
+          }
+        }
+      }
+    },
+    "ChatGPT sign-in could not be completed. Try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر إكمال تسجيل الدخول إلى ChatGPT. حاول مرة أخرى."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Anmeldung bei ChatGPT konnte nicht abgeschlossen werden. Versuche es erneut."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ChatGPT sign-in could not be completed. Try again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo completar el inicio de sesión en ChatGPT. Inténtalo de nuevo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La connexion à ChatGPT n’a pas pu aboutir. Réessayez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non è stato possibile completare l’accesso a ChatGPT. Riprova."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ChatGPTへのサインインを完了できませんでした。もう一度お試しください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ChatGPT 로그인을 완료하지 못했습니다. 다시 시도하세요."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível concluir o login no ChatGPT. Tente novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось войти в ChatGPT. Повторите попытку."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ChatGPT 登录未完成，请重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ChatGPT 登入未完成，請重試。"
+          }
+        }
+      }
+    },
+    "Continue as %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "المتابعة باسم %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Als %@ fortfahren"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue as %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuar como %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuer en tant que %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continua come %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@として続ける"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@(으)로 계속"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuar como %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Продолжить как %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以 %@ 继续"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以 %@ 繼續"
+          }
+        }
+      }
+    },
+    "Continue with ChatGPT": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "المتابعة باستخدام ChatGPT"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit ChatGPT fortfahren"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue with ChatGPT"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuar con ChatGPT"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuer avec ChatGPT"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continua con ChatGPT"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ChatGPTで続ける"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ChatGPT로 계속하기"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuar com o ChatGPT"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Продолжить с ChatGPT"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 ChatGPT 继续"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 ChatGPT 繼續"
+          }
+        }
+      }
+    },
+    "Got it": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فهمت"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verstanden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Got it"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entendido"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "J’ai compris"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ho capito"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "了解"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "확인"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entendi"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Понятно"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "知道了"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "知道了"
+          }
+        }
+      }
+    },
+    "Manage Usage": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إدارة الاستخدام"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nutzung verwalten"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage Usage"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gestionar uso"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gérer l’utilisation"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gestisci utilizzo"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用量を管理"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사용량 관리"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gerenciar uso"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Управление использованием"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理用量"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理用量"
+          }
+        }
+      }
+    },
+    "Not signed in": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم يتم تسجيل الدخول"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht angemeldet"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not signed in"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sin iniciar sesión"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non connecté"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accesso non effettuato"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サインインしていません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "로그인하지 않음"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem login"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вход не выполнен"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未登录"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未登入"
+          }
+        }
+      }
+    },
+    "Open AY Translate to sign in to ChatGPT.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "افتح AY Translate لتسجيل الدخول إلى ChatGPT."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffne AY Translate, um dich bei ChatGPT anzumelden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open AY Translate to sign in to ChatGPT."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre AY Translate para iniciar sesión en ChatGPT."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrez AY Translate pour vous connecter à ChatGPT."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri AY Translate per accedere a ChatGPT."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ChatGPTにサインインするには、AY Translateを開いてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ChatGPT에 로그인하려면 AY Translate를 여세요."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abra o AY Translate para entrar no ChatGPT."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чтобы войти в ChatGPT, откройте AY Translate."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请打开 AY Translate 登录 ChatGPT。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請打開 AY Translate 登入 ChatGPT。"
+          }
+        }
+      }
+    },
+    "Sign In, No API Key": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تسجيل الدخول، بلا مفتاح API"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anmelden, ohne API-Schlüssel"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign In, No API Key"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iniciar sesión, sin clave de API"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connexion, sans clé API"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accesso, senza chiave API"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サインイン（APIキー不要）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "로그인 (API 키 불필요)"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Login, sem chave de API"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вход без ключа API"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "账号登录，无需 API Key"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "帳號登入，無需 API Key"
+          }
+        }
+      }
+    },
+    "Sign Out": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تسجيل الخروج"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abmelden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign Out"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerrar sesión"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se déconnecter"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esci"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サインアウト"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "로그아웃"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sair"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выйти"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "退出登录"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登出"
+          }
+        }
+      }
+    },
+    "Sign in to ChatGPT again in this service’s settings.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سجّل الدخول إلى ChatGPT مرة أخرى في إعدادات هذه الخدمة."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Melde dich in den Einstellungen dieses Dienstes erneut bei ChatGPT an."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in to ChatGPT again in this service’s settings."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vuelve a iniciar sesión en ChatGPT en los ajustes de este servicio."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconnectez-vous à ChatGPT dans les réglages de ce service."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accedi di nuovo a ChatGPT nelle impostazioni di questo servizio."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このサービスの設定で、もう一度ChatGPTにサインインしてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 서비스의 설정에서 ChatGPT에 다시 로그인하세요."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entre novamente no ChatGPT nos ajustes deste serviço."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войдите в ChatGPT снова в настройках этого сервиса."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在此服务的设置中重新登录 ChatGPT。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請在此服務的設定中重新登入 ChatGPT。"
+          }
+        }
+      }
+    },
+    "Signed out on this device, but ChatGPT could not be reached to end the session. You can also disconnect the app in ChatGPT’s settings.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تم تسجيل الخروج على هذا الجهاز، لكن تعذّر الوصول إلى ChatGPT لإنهاء الجلسة. يمكنك أيضًا إلغاء ربط التطبيق في إعدادات ChatGPT."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf diesem Gerät abgemeldet, aber ChatGPT war nicht erreichbar, um die Sitzung zu beenden. Du kannst die App auch in den ChatGPT-Einstellungen trennen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signed out on this device, but ChatGPT could not be reached to end the session. You can also disconnect the app in ChatGPT’s settings."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se cerró la sesión en este dispositivo, pero no se pudo contactar con ChatGPT para finalizarla. También puedes desconectar la app en los ajustes de ChatGPT."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous êtes déconnecté sur cet appareil, mais ChatGPT était injoignable pour mettre fin à la session. Vous pouvez aussi déconnecter l’app dans les réglages de ChatGPT."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accesso chiuso su questo dispositivo, ma non è stato possibile contattare ChatGPT per terminare la sessione. Puoi anche scollegare l’app nelle impostazioni di ChatGPT."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このデバイスではサインアウトしましたが、ChatGPTに接続できず、セッションを終了できませんでした。ChatGPTの設定でアプリの接続を解除することもできます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 기기에서는 로그아웃했지만 ChatGPT에 연결할 수 없어 세션을 종료하지 못했습니다. ChatGPT 설정에서 앱 연결을 해제할 수도 있습니다."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A sessão foi encerrada neste dispositivo, mas não foi possível contatar o ChatGPT para finalizá-la. Você também pode desconectar o app nos ajustes do ChatGPT."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На этом устройстве выход выполнен, но связаться с ChatGPT для завершения сеанса не удалось. Отключить приложение можно и в настройках ChatGPT."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已在本设备退出登录，但未能连接 ChatGPT 结束会话。你也可以在 ChatGPT 的设置中断开本 App。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已在此裝置登出，但無法連線到 ChatGPT 結束工作階段。你也可以在 ChatGPT 的設定中中斷本 App 的連結。"
+          }
+        }
+      }
+    },
+    "The sign-in stays in this device’s Keychain and is never synced. Sign in separately on each device.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يبقى تسجيل الدخول في سلسلة مفاتيح هذا الجهاز ولا تتم مزامنته أبدًا. سجّل الدخول على كل جهاز على حدة."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Anmeldung bleibt im Schlüsselbund dieses Geräts und wird nie synchronisiert. Melde dich auf jedem Gerät einzeln an."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The sign-in stays in this device’s Keychain and is never synced. Sign in separately on each device."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La sesión permanece en el llavero de este dispositivo y nunca se sincroniza. Inicia sesión por separado en cada dispositivo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La connexion reste dans le trousseau de cet appareil et n’est jamais synchronisée. Connectez-vous séparément sur chaque appareil."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’accesso resta nel portachiavi di questo dispositivo e non viene mai sincronizzato. Accedi separatamente su ogni dispositivo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サインイン情報はこのデバイスのキーチェーンにのみ保存され、同期されません。デバイスごとにサインインしてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "로그인 정보는 이 기기의 키체인에만 저장되며 동기화되지 않습니다. 기기마다 따로 로그인하세요."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O login fica nas Chaves deste dispositivo e nunca é sincronizado. Entre separadamente em cada dispositivo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Данные входа хранятся в связке ключей этого устройства и никогда не синхронизируются. Входите на каждом устройстве отдельно."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登录信息只保存在本设备的钥匙串中，不会同步。每台设备需要分别登录。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登入資訊只儲存在此裝置的鑰匙圈中，不會同步。每部裝置需要分別登入。"
+          }
+        }
+      }
+    },
+    "The usage limit of your ChatGPT plan, or the limit you set for this app, was reached. Open Manage Usage in this service’s settings.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تم بلوغ حد الاستخدام في اشتراك ChatGPT أو الحد الذي عيّنته لهذا التطبيق. افتح «إدارة الاستخدام» في إعدادات هذه الخدمة."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Nutzungslimit deines ChatGPT-Tarifs oder dein Limit für diese App ist erreicht. Öffne „Nutzung verwalten“ in den Einstellungen dieses Dienstes."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The usage limit of your ChatGPT plan, or the limit you set for this app, was reached. Open Manage Usage in this service’s settings."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se alcanzó el límite de uso de tu plan de ChatGPT o el que fijaste para esta app. Abre «Gestionar uso» en los ajustes de este servicio."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La limite d’utilisation de votre forfait ChatGPT, ou celle que vous avez fixée pour cette app, est atteinte. Ouvrez « Gérer l’utilisation » dans les réglages de ce service."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "È stato raggiunto il limite di utilizzo del tuo piano ChatGPT o quello impostato per questa app. Apri “Gestisci utilizzo” nelle impostazioni di questo servizio."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ChatGPTプランの使用上限、またはこのアプリに設定した上限に達しました。このサービスの設定で「使用量を管理」を開いてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ChatGPT 요금제의 사용 한도 또는 이 앱에 설정한 한도에 도달했습니다. 이 서비스의 설정에서 ‘사용량 관리’를 여세요."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O limite de uso do seu plano do ChatGPT, ou o que você definiu para este app, foi atingido. Abra “Gerenciar uso” nos ajustes deste serviço."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Достигнут лимит использования вашего тарифа ChatGPT или лимит, заданный для этого приложения. Откройте «Управление использованием» в настройках этого сервиса."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ChatGPT 会员额度，或你为本 App 设置的上限已用完。可在此服务的设置中打开“管理用量”查看。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ChatGPT 方案額度，或你為本 App 設定的上限已用完。可在此服務的設定中打開「管理用量」查看。"
+          }
+        }
+      }
+    },
+    "This app was not allowed to use your ChatGPT plan. Sign in again and turn on “Use your ChatGPT plan”.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم يُسمح لهذا التطبيق باستخدام اشتراكك في ChatGPT. سجّل الدخول مرة أخرى وفعّل خيار استخدام اشتراك ChatGPT."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese App darf deinen ChatGPT-Tarif nicht nutzen. Melde dich erneut an und erlaube die Nutzung deines ChatGPT-Tarifs."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This app was not allowed to use your ChatGPT plan. Sign in again and turn on “Use your ChatGPT plan”."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se permitió a esta app usar tu plan de ChatGPT. Vuelve a iniciar sesión y activa el uso de tu plan de ChatGPT."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette app n’a pas été autorisée à utiliser votre forfait ChatGPT. Reconnectez-vous et activez l’utilisation de votre forfait ChatGPT."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A questa app non è stato consentito di usare il tuo piano ChatGPT. Accedi di nuovo e attiva l’uso del piano ChatGPT."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このアプリによるChatGPTプランの利用が許可されていません。もう一度サインインし、ChatGPTプランの利用をオンにしてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 앱이 ChatGPT 요금제를 사용하도록 허용되지 않았습니다. 다시 로그인하여 ChatGPT 요금제 사용을 켜세요."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este app não teve permissão para usar seu plano do ChatGPT. Entre novamente e ative o uso do seu plano do ChatGPT."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Приложению не разрешено использовать ваш тариф ChatGPT. Войдите снова и включите использование тарифа ChatGPT."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你没有允许本 App 使用 ChatGPT 会员额度。请重新登录，并打开“使用你的 ChatGPT 套餐”选项。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你沒有允許本 App 使用 ChatGPT 方案額度。請重新登入，並開啟「使用你的 ChatGPT 方案」選項。"
+          }
+        }
+      }
+    },
+    "Uses what your ChatGPT plan includes, without an API key. Go, Plus, Pro and Business plans can be used. Requests count towards the same limits as Codex and other connected apps. OpenAI offers this as a preview and may change it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يستخدم ما يتضمنه اشتراكك في ChatGPT دون مفتاح API. يمكن استخدام اشتراكات Go وPlus وPro وBusiness. تُحتسب الطلبات ضمن حدود Codex والتطبيقات المتصلة الأخرى نفسها. تقدّم OpenAI هذه الميزة كمعاينة وقد تغيّرها."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nutzt die Leistungen deines ChatGPT-Tarifs, ohne API-Schlüssel. Möglich mit Go, Plus, Pro und Business. Anfragen zählen zu denselben Limits wie Codex und andere verbundene Apps. OpenAI bietet dies als Vorschau an und kann es ändern."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uses what your ChatGPT plan includes, without an API key. Go, Plus, Pro and Business plans can be used. Requests count towards the same limits as Codex and other connected apps. OpenAI offers this as a preview and may change it."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa lo que incluye tu plan de ChatGPT, sin clave de API. Sirven los planes Go, Plus, Pro y Business. Las solicitudes cuentan para los mismos límites que Codex y otras apps conectadas. OpenAI lo ofrece como versión preliminar y puede cambiarlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utilise ce que comprend votre forfait ChatGPT, sans clé API. Les forfaits Go, Plus, Pro et Business conviennent. Les requêtes comptent dans les mêmes limites que Codex et les autres apps connectées. OpenAI propose cette fonction en préversion et peut la modifier."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa quanto incluso nel tuo piano ChatGPT, senza chiave API. Sono validi i piani Go, Plus, Pro e Business. Le richieste rientrano negli stessi limiti di Codex e delle altre app collegate. OpenAI offre questa funzione in anteprima e può modificarla."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "APIキーなしで、ChatGPTプランに含まれる利用枠を使います。Go、Plus、Pro、Businessプランに対応しています。リクエストは、Codexや連携中の他のアプリと同じ上限に加算されます。OpenAIのプレビュー機能のため、変更される場合があります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API 키 없이 ChatGPT 요금제에 포함된 사용량을 이용합니다. Go, Plus, Pro, Business 요금제를 사용할 수 있습니다. 요청은 Codex 및 연결된 다른 앱과 같은 한도에 포함됩니다. OpenAI의 미리보기 기능이므로 변경될 수 있습니다."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa o que seu plano do ChatGPT inclui, sem chave de API. Valem os planos Go, Plus, Pro e Business. As solicitações contam para os mesmos limites do Codex e de outros apps conectados. A OpenAI oferece isso como prévia e pode alterá-lo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Использует возможности вашего тарифа ChatGPT без ключа API. Подходят тарифы Go, Plus, Pro и Business. Запросы учитываются в тех же лимитах, что и Codex и другие подключённые приложения. OpenAI предлагает это как предварительную версию и может её изменить."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 ChatGPT 会员自带的额度，无需 API Key。支持 Go、Plus、Pro 和 Business 会员。用量与 Codex 及其他已连接的 App 共用同一份额度。这是 OpenAI 的预览功能，之后可能调整。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 ChatGPT 方案內含的額度，無需 API Key。支援 Go、Plus、Pro 和 Business 方案。用量與 Codex 及其他已連結的 App 共用同一份額度。這是 OpenAI 的預覽功能，之後可能調整。"
+          }
+        }
+      }
+    },
+    "Using ChatGPT plan": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يستخدم اشتراك ChatGPT"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ChatGPT-Tarif wird genutzt"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Using ChatGPT plan"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usando el plan de ChatGPT"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forfait ChatGPT utilisé"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In uso: piano ChatGPT"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ChatGPTプランを使用中"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ChatGPT 요금제 사용 중"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usando o plano do ChatGPT"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Используется тариф ChatGPT"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在使用 ChatGPT 会员"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在使用 ChatGPT 方案"
+          }
+        }
+      }
+    },
+    "You’re using your ChatGPT plan": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أنت تستخدم اشتراكك في ChatGPT"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du nutzt deinen ChatGPT-Tarif"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You’re using your ChatGPT plan"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estás usando tu plan de ChatGPT"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous utilisez votre forfait ChatGPT"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stai usando il tuo piano ChatGPT"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ChatGPTプランを使用しています"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ChatGPT 요금제를 사용하고 있습니다"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você está usando seu plano do ChatGPT"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вы используете свой тариф ChatGPT"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在使用你的 ChatGPT 会员"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在使用你的 ChatGPT 方案"
+          }
+        }
+      }
+    },
+    "Usage": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الاستخدام"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nutzung"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usage"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uso"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utilisation"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utilizzo"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用量"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사용량"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uso"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Использование"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用量"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用量"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

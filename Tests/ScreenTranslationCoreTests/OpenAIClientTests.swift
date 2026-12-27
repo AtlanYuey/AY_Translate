@@ -546,6 +546,60 @@ final class OpenAIClientTests: XCTestCase {
             XCTFail("Expected input limit")
         } catch { XCTAssertEqual(error as? AIServiceError, .requestTooLarge) }
     }
+
+    // MARK: ChatGPT plan
+
+    private let plan = AIServiceConfiguration(baseURL: AIProviderPreset.chatGPT.baseURL, model: "gpt-6.2-sol")
+
+    private func stream(_ events: [[String: Any]]) throws -> Data {
+        Data(try events.map { "event: x\ndata: " + String(decoding: try JSONSerialization.data(withJSONObject: $0), as: UTF8.self) + "\n\n" }.joined().utf8)
+    }
+
+    func testThePlanRouteSendsOnlyWhatItAcceptsAndReadsTheStream() async throws {
+        let block = block(), answer = try translated(block), half = answer.index(answer.startIndex, offsetBy: answer.count / 2)
+        let service = client { request in
+            XCTAssertEqual(request.url?.absoluteString, "https://api.openai.com/v1/responses")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer plan-token")
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
+            XCTAssertEqual(Set(body.keys), ["model", "store", "stream", "input", "text", "reasoning"], "This route rejects other fields")
+            XCTAssertEqual(body["store"] as? Bool, false)
+            XCTAssertEqual(body["stream"] as? Bool, true)
+            let input = try XCTUnwrap(body["input"] as? [[String: Any]])
+            XCTAssertEqual(input.map { $0["role"] as? String }, ["developer", "user"], "System messages are rejected")
+            return (200, try self.stream([
+                ["type": "response.output_text.delta", "item_id": "note", "delta": "Let me translate {this}."],
+                ["type": "response.output_text.delta", "item_id": "answer", "delta": String(answer[..<half])],
+                ["type": "response.output_text.delta", "item_id": "answer", "delta": String(answer[half...])],
+                ["type": "response.completed", "response": ["output": [], "usage": ["input_tokens": 30, "output_tokens": 7]]]
+            ]))
+        }
+        let meter = UsageMeter()
+        let result = try await service.translate([block], source: "English", target: "Spanish", configuration: plan, apiKey: "plan-token", meter: meter)
+        XCTAssertEqual(result[block.id], "Hola")
+        XCTAssertEqual(meter.usage, AIUsage(input: 30, output: 7))
+    }
+
+    func testAReachedPlanLimitStopsAtOnceAndACutOffStreamIsNotAnAnswer() async throws {
+        let many = (0..<120).map { block("Sentence number \($0) of a long page") }
+        let count = RequestCounter()
+        let limited = client { _ in
+            count.increment()
+            return (429, Data(#"{"error":{"code":"subscription_sharing_usage_limit_exceeded"}}"#.utf8))
+        }
+        do { _ = try await limited.translate(many, source: "auto", target: "Spanish", configuration: plan, apiKey: "t"); XCTFail("Expected the limit") }
+        catch { XCTAssertEqual(error as? AIServiceError, .planLimit) }
+        XCTAssertLessThanOrEqual(count.value, 4, "Only the requests already under way, none repeated")
+
+        let failures: [([[String: Any]], AIServiceError)] = [
+            ([["type": "response.failed", "response": ["error": ["code": "subscription_sharing_usage_limit_exceeded"]]]], .planLimit),
+            ([["type": "response.output_text.delta", "item_id": "a", "delta": "{"]], .transport),
+            ([["type": "response.incomplete", "response": ["incomplete_details": ["reason": "max_output_tokens"]]]], .outputTruncated)]
+        for (events, expected) in failures {
+            let service = client { _ in (200, try self.stream(events)) }
+            do { _ = try await service.translate([block()], source: "auto", target: "Spanish", configuration: plan, apiKey: "t"); XCTFail("Expected \(expected)") }
+            catch { XCTAssertEqual(error as? AIServiceError, expected) }
+        }
+    }
 }
 
 private final class Counter: @unchecked Sendable {

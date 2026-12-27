@@ -23,11 +23,14 @@ nonisolated struct SavedAIService: Identifiable, Codable, Equatable, Sendable {
     /// Monthly spending limit in that currency; nil when the limit is off.
     var spendLimit: Double? = nil
 
+    /// Signed in with ChatGPT instead of an API key: nothing is billed per token.
+    var usesChatGPTPlan: Bool { preset == .chatGPT && configuration.usesChatGPTPlan }
+
     var price: AIPrice? {
-        guard let inputPrice, let outputPrice, inputPrice >= 0, outputPrice >= 0, inputPrice + outputPrice > 0 else { return nil }
+        guard !usesChatGPTPlan, let inputPrice, let outputPrice, inputPrice >= 0, outputPrice >= 0, inputPrice + outputPrice > 0 else { return nil }
         return AIPrice(input: inputPrice, output: outputPrice)
     }
-    var usesAutomaticPrice: Bool { automaticPrice ?? (price == nil || preset == .openRouter) }
+    var usesAutomaticPrice: Bool { !usesChatGPTPlan && (automaticPrice ?? (price == nil || preset == .openRouter)) }
     var billingCurrency: String { preset.billsInYuanOrDollars ? (currency ?? preset.defaultCurrency(baseURL: configuration.baseURL)) : "USD" }
     var currencySymbol: String { billingCurrency == "CNY" ? "¥" : "$" }
 
@@ -42,6 +45,7 @@ nonisolated struct SavedAIService: Identifiable, Codable, Equatable, Sendable {
     func validate() throws {
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw ServiceCatalogError.missingName }
         try configuration.validate()
+        guard preset != .chatGPT || configuration.usesChatGPTPlan else { throw AIServiceError.invalidEndpoint }
     }
 
     var consentID: String { id.uuidString + "\n" + configuration.consentID }
@@ -135,12 +139,13 @@ nonisolated enum ServiceCatalogError: LocalizedError {
 
 nonisolated enum APIKeySlot: Hashable, Sendable {
     // Legacy slots are kept only to migrate credentials from the previous version.
-    case ocr, translation, service(UUID), sharedPreferences, processingDiagnostics(String)
+    case ocr, translation, service(UUID), chatGPT, sharedPreferences, processingDiagnostics(String)
     var account: String {
         switch self {
         case .ocr: "ocr"
         case .translation: "translation"
         case .service(let id): "service." + id.uuidString
+        case .chatGPT: "chatgpt.v1"
         case .sharedPreferences: "shared-preferences.v1"
         case .processingDiagnostics(let context): "processing-diagnostics.v1." + context
         }

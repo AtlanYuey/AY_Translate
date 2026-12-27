@@ -301,7 +301,7 @@ final class InterfaceAndServiceTests: XCTestCase {
 
     func testEveryPackagedProviderMarkHasVisibleArtwork() throws {
         for preset in AIProviderPreset.allCases where preset != .other {
-            let image = try XCTUnwrap(UIImage(named: "provider-" + preset.rawValue))
+            let image = try XCTUnwrap(UIImage(named: preset.iconName))
             var bytes = [UInt8](repeating: 255, count: 64 * 64 * 4)
             try bytes.withUnsafeMutableBytes { raw in
                 let context = try XCTUnwrap(CGContext(data: raw.baseAddress, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 64 * 4,
@@ -852,6 +852,52 @@ final class InterfaceAndServiceTests: XCTestCase {
         return ranges.map { $0.upperBound - $0.lowerBound + 1 }.sorted(by: >)
     }
 
+    private func signIn(_ session: ChatGPTSession) async throws {
+        let attempt = try session.newAttempt(port: 54321, as: session.account.registrations.first)
+        let answer = try XCTUnwrap(URLComponents(url: ChatGPTFixture.answer(to: attempt), resolvingAgainstBaseURL: false))
+        let callback = try XCTUnwrap(attempt.callback(answer.path + "?" + (answer.percentEncodedQuery ?? ""))).get()
+        try await session.complete(attempt, with: callback)
+    }
+
+    func testTheChatGPTSignInIsVerifiedRenewedOnceAndEndedOnlyWhenOpenAISaysSo() async throws {
+        let server = ChatGPTFixture(), impostor = ChatGPTFixture()
+        // A token signed with a key OpenAI does not publish is refused.
+        let fooled = ChatGPTSession(keys: ServiceTestKeys(), defaults: defaults) { request in
+            request.url == ChatGPTPlan.keysURL ? try await impostor.respond(to: request) : try await server.respond(to: request)
+        }
+        do { try await signIn(fooled); XCTFail("A foreign signature was accepted") } catch {}
+        XCTAssertFalse(fooled.isSignedIn)
+
+        let app = ChatGPTSession(keys: keys, defaults: defaults, transport: server.respond)
+        server.scope = "openid"
+        do { try await signIn(app); XCTFail("Signed in without plan access") } catch { XCTAssertTrue(error is ChatGPTSignInError) }
+        XCTAssertFalse(app.isSignedIn)
+        server.scope = ChatGPTPlan.scope
+        server.lifetime = 60
+        try await signIn(app)
+        XCTAssertEqual(app.account.session?.registration.email, "reader@example.com")
+
+        // Two requests at once, then the Share extension: one renewal for all.
+        server.lifetime = 3600
+        async let first = app.accessToken()
+        async let second = app.accessToken()
+        let tokens = try await [first, second]
+        let share = ChatGPTSession(keys: keys, defaults: defaults, transport: server.respond)
+        let shared = try await share.accessToken()
+        XCTAssertEqual(Set(tokens + [shared]).count, 1)
+        XCTAssertEqual(server.renewals, 1)
+
+        server.lifetime = 60
+        try await signIn(app)
+        let offline = ChatGPTSession(keys: keys, defaults: defaults) { _ in throw URLError(.notConnectedToInternet) }
+        do { _ = try await offline.accessToken(); XCTFail("Renewed without a network") } catch { XCTAssertEqual(error as? AIServiceError, .transport) }
+        XCTAssertTrue(offline.isSignedIn, "A passing problem must not sign anyone out")
+        server.refusesRenewal = true
+        do { _ = try await app.accessToken(); XCTFail("Used a session that was ended") } catch { XCTAssertEqual(error as? AIServiceError, .chatGPTSignIn) }
+        XCTAssertFalse(app.isSignedIn)
+        XCTAssertEqual(app.account.registrations.count, 1, "Signing in again reuses the registration")
+    }
+
     func testChineseFullScreenAndSettingsSnapshots() async throws {
         settings.interfaceLanguage = .simplifiedChinese
         await attach(Color.black.overlay { ProcessingEdgeGlow() }, name: "处理中-彩色边缘提示")
@@ -894,6 +940,12 @@ final class InterfaceAndServiceTests: XCTestCase {
         await attach(NavigationStack { EngineSelectionView(profile: .translation) }.environmentObject(settings).environment(\.locale, settings.interfaceLocale), name: "中文-翻译使用顺序")
         await attach(NavigationStack { AIServicesView() }.environmentObject(settings).environment(\.locale, settings.interfaceLocale).preferredColorScheme(.dark), name: "中文-多服务管理")
         await attach(NavigationStack { AIServiceEditor(service: b) }.environmentObject(settings).environment(\.locale, settings.interfaceLocale).preferredColorScheme(.dark), name: "中文-自定义服务名称与接口")
+        let plan = SavedAIService(preset: .chatGPT, configuration: .init(baseURL: AIProviderPreset.chatGPT.baseURL, model: ""))
+        let server = ChatGPTFixture()
+        settings.chatGPT = ChatGPTSession(keys: ServiceTestKeys(), defaults: defaults, transport: server.respond)
+        await attach(NavigationStack { ServiceEditor(service: plan) }.environmentObject(settings).environment(\.locale, settings.interfaceLocale), name: "中文-ChatGPT-未登录")
+        try await signIn(settings.chatGPT)
+        await attach(NavigationStack { ServiceEditor(service: plan) }.environmentObject(settings).environment(\.locale, settings.interfaceLocale).preferredColorScheme(.dark), name: "中文-ChatGPT-已登录")
         for language in [InterfaceLanguage.spanish, .japanese, .korean] {
             settings.interfaceLanguage = language
             await attach(NavigationStack { SettingsView() }.environmentObject(settings).environmentObject(state.history).environment(\.locale, settings.interfaceLocale), name: language.name + "-设置")

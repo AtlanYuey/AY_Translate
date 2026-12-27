@@ -143,6 +143,46 @@ final class ScreenTranslateUITests: XCTestCase {
         XCTAssertTrue(app.buttons["New AI Service…"].exists)
     }
 
+    /// Everything but OpenAI's own page: its answer reaches the app through the
+    /// real in-app browser and the real local address.
+    func testChatGPTSignInReturnsToTheAppAndJoinsTheOrder() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-reset", "--ui-test-services", "--ui-test-chatgpt", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let settings = app.buttons["Settings"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 20))
+        settings.tap()
+        let engine = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Translation Engine")).firstMatch
+        XCTAssertTrue(engine.waitForExistence(timeout: 10))
+        engine.tap()
+        XCTAssertTrue(app.buttons["order.add"].firstMatch.waitForExistence(timeout: 10))
+        app.buttons["order.add"].firstMatch.tap()
+        let new = app.buttons["New AI Service…"].firstMatch
+        XCTAssertTrue(new.waitForExistence(timeout: 10))
+        new.tap()
+        let preset = app.staticTexts["ChatGPT"].firstMatch
+        XCTAssertTrue(preset.waitForExistence(timeout: 10), app.debugDescription)
+        preset.tap()
+        let signIn = app.buttons["chatgpt.sign-in"].firstMatch
+        XCTAssertTrue(signIn.waitForExistence(timeout: 10), app.debugDescription)
+        signIn.tap()
+        let welcome = app.alerts.buttons["Got it"].firstMatch
+        let signedIn = welcome.waitForExistence(timeout: 60)
+        let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        capture.name = "ChatGPT-登录完成"; capture.lifetime = .keepAlways; add(capture)
+        XCTAssertTrue(signedIn, app.debugDescription)
+        welcome.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Using ChatGPT plan")).firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        let save = app.buttons["Save"].firstMatch
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in save.isEnabled }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed, "The first model of the account is chosen")
+        save.tap()
+        let allow = app.alerts.buttons["Allow"].firstMatch
+        XCTAssertTrue(allow.waitForExistence(timeout: 20), app.debugDescription)
+        allow.tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "order.ChatGPT").firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+    }
+
     func testInterfaceAdaptsToPortraitAndLandscape() throws {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-test-reset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]

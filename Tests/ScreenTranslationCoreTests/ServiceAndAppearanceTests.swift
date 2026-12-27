@@ -71,7 +71,7 @@ final class ServiceAndAppearanceTests: XCTestCase {
             for url in [preset.baseURL, preset.internationalURL].compactMap({ $0 }) {
                 let endpoint = try AIServiceConfiguration(baseURL: url, model: "m").endpoint()
                 XCTAssertEqual(endpoint.scheme, "https")
-                XCTAssertTrue(endpoint.path.hasSuffix("/chat/completions"))
+                XCTAssertTrue(endpoint.path.hasSuffix(preset == .chatGPT ? "/v1/responses" : "/chat/completions"))
             }
         }
         XCTAssertEqual(AIProviderPreset.gemini.baseURL, "https://generativelanguage.googleapis.com/v1beta/openai")

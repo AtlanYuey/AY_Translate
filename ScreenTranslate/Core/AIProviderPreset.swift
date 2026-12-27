@@ -2,8 +2,11 @@ import Foundation
 
 /// Services offered by name. Every endpoint is the vendor's documented
 /// OpenAI-compatible one; model IDs are never built in, because they change
-/// far more often than the app does.
+/// far more often than the app does. ChatGPT is the exception: it answers from
+/// the user's plan after a sign-in, through OpenAI's own request format.
 nonisolated enum AIProviderPreset: String, CaseIterable, Codable, Identifiable, Sendable {
+    // Signed in, no API key
+    case chatGPT
     // International
     case openAI, anthropic, gemini, xAI, mistral, meta, cohere, groq, cerebras, sambaNova, together, fireworks,
          deepInfra, nebius, novita, nvidia, ollama, venice, upstage
@@ -23,10 +26,11 @@ nonisolated enum AIProviderPreset: String, CaseIterable, Codable, Identifiable, 
     }
 
     enum Group: CaseIterable, Sendable {
-        case international, china, gateway, custom
+        case account, international, china, gateway, custom
         /// Localization key.
         var title: String {
             switch self {
+            case .account: "Sign In, No API Key"
             case .international: "International"
             case .china: "China"
             case .gateway: "Gateways (many vendors, one key)"
@@ -49,7 +53,8 @@ nonisolated enum AIProviderPreset: String, CaseIterable, Codable, Identifiable, 
 
     private var info: Info {
         switch self {
-        case .openAI: Info(name: "OpenAI", group: .international, url: "https://api.openai.com/v1", keywords: "gpt chatgpt")
+        case .chatGPT: Info(name: "ChatGPT", group: .account, url: ChatGPTPlan.responsesURL, keywords: "openai gpt codex plus pro 会员 订阅 登录")
+        case .openAI: Info(name: "OpenAI", group: .international, url: "https://api.openai.com/v1", keywords: "gpt")
         case .anthropic: Info(name: "Claude", group: .international, url: "https://api.anthropic.com/v1", keywords: "anthropic opus sonnet haiku")
         case .gemini: Info(name: "Gemini", group: .international, url: "https://generativelanguage.googleapis.com/v1beta/openai", keywords: "google 谷歌")
         case .xAI: Info(name: "Grok", group: .international, url: "https://api.x.ai/v1", keywords: "xai")
@@ -111,6 +116,8 @@ nonisolated enum AIProviderPreset: String, CaseIterable, Codable, Identifiable, 
     /// Brand name; a localization key for the vendors written in Chinese.
     var name: String { info.name }
     var group: Group { info.group }
+    /// ChatGPT's mark is OpenAI's.
+    var iconName: String { "provider-" + (self == .chatGPT ? Self.openAI : self).rawValue }
     var baseURL: String { info.url }
     var internationalURL: String? { info.internationalURL }
     /// Only a starting point: once a model is chosen, the model catalog says

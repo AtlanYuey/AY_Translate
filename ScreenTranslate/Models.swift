@@ -284,6 +284,13 @@ final class AppSettings: ObservableObject {
     var aiTranslation: AIServiceConfiguration { configuration(for: .translation) }
     var interfaceLocale: Locale { Locale(identifier: interfaceLanguage.resolvedIdentifier()) }
     let keyStore: any APIKeyStoring
+    /// One ChatGPT sign-in for all services that use the ChatGPT plan.
+    lazy var chatGPT: ChatGPTSession = {
+        #if DEBUG
+        if let fixture = ChatGPTFixture.shared { return ChatGPTSession(keys: keyStore, defaults: defaults, transport: fixture.respond) }
+        #endif
+        return ChatGPTSession(keys: keyStore, defaults: defaults)
+    }()
 
     private let defaults: UserDefaults
     private let syncThroughKeychain: Bool
@@ -489,6 +496,7 @@ final class AppSettings: ObservableObject {
         serviceCatalog = updated
         if updated.selected(for: .ocr) == nil { ocrEngine = .appleVision }
         if updated.selected(for: .translation) == nil { translationEngine = .apple }
+        if !updated.services.contains(where: \.usesChatGPTPlan) { Task { await chatGPT.signOut() } }
         for profile in AIProfile.allCases { removePreference(forKey: "cloudConsent." + profile.rawValue + "." + id.uuidString) }
     }
 

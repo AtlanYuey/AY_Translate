@@ -296,6 +296,12 @@ final class AppState: ObservableObject {
         let key: String
     }
 
+    /// A ChatGPT sign-in is renewed as needed and only ever goes to OpenAI's
+    /// one address; every other service uses the key captured with it.
+    private func credential(_ step: ServiceStep) async throws -> String {
+        step.service.usesChatGPTPlan ? try await settings.chatGPT.accessToken() : step.key
+    }
+
     /// The services to try, in order. One that reached its spending limit is
     /// left out (and said so); the next one, or the device, takes over.
     private func steps(_ chain: [SavedAIService]) throws -> [ServiceStep] {
@@ -318,7 +324,8 @@ final class AppState: ObservableObject {
     private func noteFallback(to name: String, reason: AIServiceError?) {
         let message = AppLocalization.formatted("Switched to %@.", name, language: settings.interfaceLanguage)
         fallbackMessage = message
-        appendNotice(message + (reason.map { " (" + $0.diagnosticCode + ")" } ?? ""))
+        // What to do about the ChatGPT plan is worth a sentence, not a code.
+        appendNotice(message + (reason.map { $0.concernsPlan ? "\n" + settings.text($0.localizedDescription) : " (" + $0.diagnosticCode + ")" } ?? ""))
         diagnostics?.event("fallback")
     }
 
@@ -344,7 +351,7 @@ final class AppState: ObservableObject {
         for (index, step) in steps.enumerated() {
             do {
                 diagnostics?.event("ai_ocr_begin")
-                let recognized = try await services.aiOCR(image, anchors, step.service.configuration, step.key)
+                let recognized = try await services.aiOCR(image, anchors, step.service.configuration, try await credential(step))
                 diagnostics?.event("ai_ocr_completed")
                 record(recognized.usage, step: step, job: .ocr)
                 if index > 0 { noteFallback(to: step.service.name, reason: failure) }
@@ -366,12 +373,13 @@ final class AppState: ObservableObject {
     }
 
     private func cloudTranslation(_ blocks: [RecognizedBlock], source: AppLanguage, target: AppLanguage, step: ServiceStep) async throws -> [UUID: String] {
+        let key = try await credential(step)
         let meter = UsageMeter()
         defer { record(meter.usage, step: step, job: .translation) }
         if let metered = services.aiTranslationMetered {
-            return try await metered(blocks, source, target, step.service.configuration, step.key, meter)
+            return try await metered(blocks, source, target, step.service.configuration, key, meter)
         }
-        return try await services.aiTranslation(blocks, source, target, step.service.configuration, step.key)
+        return try await services.aiTranslation(blocks, source, target, step.service.configuration, key)
     }
 
     /// Translations of what the device read, keyed by source text, made while

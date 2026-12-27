@@ -37,7 +37,7 @@ struct AIServicesView: View {
             NavigationStack { ServicePresetPicker() }
         }
         .sheet(item: $editing) { service in
-            NavigationStack { AIServiceEditor(service: service) }
+            NavigationStack { ServiceEditor(service: service) }
         }
         .confirmationDialog("Delete this service and its API key?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
@@ -73,7 +73,7 @@ struct ServicePresetPicker: View {
                     Section {
                         ForEach(presets) { preset in
                             NavigationLink {
-                                AIServiceEditor(service: SavedAIService(name: settings.text(preset.name), preset: preset)) { didSave($0); dismiss() }
+                                ServiceEditor(service: SavedAIService(name: settings.text(preset.name), preset: preset)) { didSave($0); dismiss() }
                             } label: {
                                 HStack(spacing: 14) {
                                     ProviderIcon(preset: preset).frame(width: 28, height: 28)
@@ -82,6 +82,7 @@ struct ServicePresetPicker: View {
                             }
                         }
                     } header: { Text(LocalizedStringKey(group.title)) } footer: {
+                        if group == .account { Text("Answered by your own ChatGPT plan. Claude and Gemini plans cannot be used this way; add those with an API key.") }
                         if group == .custom { Text("Any service with an OpenAI-compatible HTTPS address, including self-hosted ones.") }
                     }
                 }
@@ -150,6 +151,7 @@ private struct ModelPicker: View {
 }
 
 struct ServiceRow: View {
+    @EnvironmentObject private var settings: AppSettings
     let service: SavedAIService
     var body: some View {
         HStack(spacing: 13) {
@@ -157,6 +159,7 @@ struct ServiceRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(service.name).font(.body.weight(.medium))
                 Text(service.configuration.model).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                if service.usesChatGPTPlan { ChatGPTSignInHint(session: settings.chatGPT) }
             }
         }.padding(.vertical, 3)
     }
@@ -176,13 +179,7 @@ struct AIServiceEditor: View {
     @State private var discovering = false
     @State private var discoveryError: String?
     @State private var discoveryRevision = 0
-    @State private var probeID = "en"
-    @State private var probeResult: String?
-    @State private var testing = false
-    @State private var testTask: Task<Void, Never>?
-    @State private var imageProbeResult: String?
-    @State private var testingImage = false
-    @State private var imageTestTask: Task<Void, Never>?
+    @StateObject private var tester = ServiceTester()
     @State private var error: String?
     @State private var consent: CloudConsentRequest?
     @State private var priceNote: String?
@@ -199,8 +196,6 @@ struct AIServiceEditor: View {
         })
     }
     private var discoveryIdentity: String { service.configuration.baseURL + "\n" + key + "\n" + String(discoveryRevision) }
-    private var probes: [TranslationProbe] { TranslationProbe.samples(excluding: settings.target.rawValue) }
-    private var probe: TranslationProbe { probes.first { $0.id == probeID } ?? probes[0] }
 
     /// The form and its loading tasks. Kept apart from the change handlers
     /// below: one long modifier chain is more than the type checker manages.
@@ -251,31 +246,7 @@ struct AIServiceEditor: View {
                     LabeledContent("Request Parameters", value: settings.text((service.configuration.requestOptions?.preset ?? .modelDefault).name))
                 }
             }
-            Section {
-                Picker("Test Phrase", selection: Binding(get: { probe.id }, set: { probeID = $0 })) {
-                    ForEach(probes) { Text(verbatim: $0.languageName).tag($0.id) }
-                }
-                Text(verbatim: probe.text).textSelection(.enabled)
-                LabeledContent("Target Language", value: settings.target.nativeName)
-                if let probeResult { Text(verbatim: probeResult).textSelection(.enabled).accessibilityIdentifier("service.test-result") }
-                Button(action: testTranslation) {
-                    HStack { Label("Test Translation", systemImage: "play.fill"); Spacer(); if testing { ProgressView() } }
-                }.disabled(testing).accessibilityIdentifier("service.test")
-            } header: { Text("Test Translation") } footer: {
-                Text("Test sends only the selected sample to this endpoint with the current key and model. Provider fees may apply. Saving alone sends no translation request.")
-            }
-            if service.supportsVision {
-                Section {
-                    Text(verbatim: "Hello, world!\nこんにちは\n你好")
-                        .font(.title3.weight(.semibold))
-                    if let imageProbeResult { Text(verbatim: imageProbeResult).textSelection(.enabled).accessibilityIdentifier("service.image-test-result") }
-                    Button(action: testImageRecognition) {
-                        HStack { Label("Test Image Recognition", systemImage: "text.viewfinder"); Spacer(); if testingImage { ProgressView() } }
-                    }.disabled(testingImage).accessibilityIdentifier("service.image-test")
-                } header: { Text("Test Image Recognition") } footer: {
-                    Text("Sends only a built-in sample image to this service. Shows the AI transcription or the specific error, without falling back to Apple Vision. Provider fees may apply.")
-                }
-            }
+            ServiceTestSections(tester: tester, configuration: service.configuration, supportsVision: service.supportsVision, key: { [key] in key })
             costSection
             Section {
                 Text("The key stays visible for checking pasted text. It is saved only in this device’s Keychain, separately for each service.")
@@ -344,21 +315,20 @@ struct AIServiceEditor: View {
             forgetAutomaticPrice()
             // Do not send a saved credential automatically to an edited host/path.
             if (try? service.configuration.endpoint()) != loadedEndpoint, key == loadedKey { key = "" }
-            cancelTest()
+            tester.cancel()
         }
-        .onChange(of: key) { _, _ in cancelTest() }
+        .onChange(of: key) { _, _ in tester.cancel() }
         .onChange(of: service.configuration.model) { _, _ in
             if initialized, let info = modelStore.catalog.info(for: service.configuration) { service.supportsVision = info.readsImages }
             forgetAutomaticPrice()
-            cancelTest()
+            tester.cancel()
         }
         .onChange(of: service.billingCurrency) { _, _ in forgetAutomaticPrice() }
-        .onChange(of: service.configuration.requestOptions) { _, _ in cancelTest() }
-        .onChange(of: probeID) { _, _ in cancelTest() }
-        .onChange(of: settings.target) { _, _ in cancelTest() }
+        .onChange(of: service.configuration.requestOptions) { _, _ in tester.cancel() }
+        .onChange(of: settings.target) { _, _ in tester.cancel() }
         // Form pickers can push another page. Keep unsaved pasted credentials
         // while choosing a model; explicit Save/Cancel ends the editing session.
-        .onDisappear { cancelTest() }
+        .onDisappear { tester.cancel() }
         .alert("Could Not Save", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK", role: .cancel) { error = nil }
         } message: { Text(settings.text(error ?? "")) }
@@ -368,7 +338,6 @@ struct AIServiceEditor: View {
     /// Price, this month's use and an optional spending limit.
     @ViewBuilder private var costSection: some View {
         let entry = settings.usageLedger.entry(for: service.id)
-        let symbol = service.currencySymbol
         Section {
             if service.preset.billsInYuanOrDollars {
                 Picker("Billing Currency", selection: Binding(get: { service.billingCurrency }, set: { service.currency = $0 })) {
@@ -384,13 +353,13 @@ struct AIServiceEditor: View {
                 TextField("0", value: priceBinding(\.outputPrice), format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
             }
             if let priceNote { Text(LocalizedStringKey(priceNote)).font(.footnote).foregroundStyle(.secondary) }
-            LabeledContent("This month") { usageFigures(entry.monthUsage, cost: entry.monthCost, symbol: symbol) }
-            LabeledContent("Total") { usageFigures(entry.totalUsage, cost: entry.totalCost, symbol: symbol) }
+            LabeledContent("This month") { UsageFigures(usage: entry.monthUsage, amount: amount(entry.monthCost)) }
+            LabeledContent("Total") { UsageFigures(usage: entry.totalUsage, amount: amount(entry.totalCost)) }
             Toggle("Monthly Spending Limit", isOn: Binding(get: { service.spendLimit != nil }, set: { service.spendLimit = $0 ? (service.spendLimit ?? 1) : nil }))
             if service.spendLimit != nil {
                 LabeledContent(LocalizedStringKey("Limit")) {
                     HStack(spacing: 4) {
-                        Text(verbatim: symbol)
+                        Text(verbatim: service.currencySymbol)
                         TextField("1", value: $service.spendLimit, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
                     }
                 }
@@ -403,17 +372,8 @@ struct AIServiceEditor: View {
         }
     }
 
-    /// Input and output tokens on their own lines, the amount below them.
-    private func usageFigures(_ usage: AIUsage, cost: Double, symbol: String) -> some View {
-        let language = settings.interfaceLanguage
-        let input: String = AppLocalization.formatted("Input %@ tokens", usage.input.formatted(), language: language)
-        let output: String = AppLocalization.formatted("Output %@ tokens", usage.output.formatted(), language: language)
-        let amount: String = symbol + cost.formatted(.number.precision(.fractionLength(0...4)))
-        return VStack(alignment: .trailing, spacing: 2) {
-            Text(verbatim: input)
-            Text(verbatim: output)
-            if service.price != nil || cost > 0 { Text(verbatim: amount).foregroundStyle(.primary) }
-        }.font(.callout.monospacedDigit())
+    private func amount(_ cost: Double) -> String? {
+        service.price == nil && cost == 0 ? nil : service.currencySymbol + cost.formatted(.number.precision(.fractionLength(0...4)))
     }
 
     /// An automatic price belongs to one model in one currency.
@@ -422,60 +382,8 @@ struct AIServiceEditor: View {
         service.inputPrice = nil; service.outputPrice = nil
     }
 
-    private func cancelTest() {
-        testTask?.cancel(); testTask = nil; testing = false; probeResult = nil
-        imageTestTask?.cancel(); imageTestTask = nil; testingImage = false; imageProbeResult = nil
-    }
-
-    private func testImageRecognition() {
-        cancelTest()
-        let configuration = service.configuration, apiKey = key
-        testingImage = true
-        imageTestTask = Task {
-            do {
-                let data = try ImageRecognitionProbe.jpeg()
-                let result = try await OpenAIClient().recognize(imageData: data, anchors: [], configuration: configuration, apiKey: apiKey)
-                guard !Task.isCancelled else { return }
-                imageProbeResult = result.blocks.map(\.original).joined(separator: "\n")
-            } catch {
-                guard !Task.isCancelled else { return }
-                imageProbeResult = settings.text(error.localizedDescription)
-            }
-            testingImage = false
-        }
-    }
-
-    private func testTranslation() {
-        cancelTest()
-        let sample = probe, configuration = service.configuration, apiKey = key, target = settings.target
-        let block = RecognizedBlock(id: UUID(), original: sample.text, translation: sample.text, boundingBox: .zero, confidence: 1, placement: .textOnly)
-        testing = true
-        testTask = Task {
-            do {
-                let result = try await OpenAIClient().translate([block], source: sample.languageName, target: target.name,
-                    configuration: configuration, apiKey: apiKey)
-                guard !Task.isCancelled else { return }
-                probeResult = result[block.id]
-            } catch {
-                guard !Task.isCancelled else { return }
-                probeResult = settings.text(error.localizedDescription)
-            }
-            testing = false
-        }
-    }
-
     private func save() {
-        // A service already approved for recognition or translation that now
-        // points somewhere else (endpoint or model) is approved again here,
-        // while it is being edited, instead of interrupting the next translation.
-        let previous = settings.serviceCatalog.services.first { $0.id == service.id }
-        let approved = AIProfile.allCases.filter { profile in previous.map { settings.hasConsent(for: profile, service: $0) } ?? false }
-        if let profile = approved.first, previous?.consentID != service.consentID, (try? service.validate()) != nil {
-            consent = CloudConsentRequest(profile: profile, service: service) {
-                for other in approved where other != profile { settings.grantConsent(for: other, service: service) }
-                commit()
-            }
-        } else { commit() }
+        if let request = settings.consentRequest(beforeSaving: service, then: commit) { consent = request } else { commit() }
     }
 
     private func commit() {
@@ -496,6 +404,22 @@ struct CloudConsentRequest: Identifiable {
     let profile: AIProfile
     let service: SavedAIService
     let proceed: () -> Void
+}
+
+extension AppSettings {
+    /// A service already approved for recognition or translation that now
+    /// points somewhere else (endpoint or model) is approved again while it is
+    /// being edited, instead of interrupting the next translation.
+    func consentRequest(beforeSaving service: SavedAIService, then save: @escaping () -> Void) -> CloudConsentRequest? {
+        guard let previous = serviceCatalog.services.first(where: { $0.id == service.id }), previous.consentID != service.consentID, (try? service.validate()) != nil else { return nil }
+        let approved = AIProfile.allCases.filter { hasConsent(for: $0, service: previous) }
+        return approved.first.map { profile in
+            CloudConsentRequest(profile: profile, service: service) {
+                for other in approved where other != profile { self.grantConsent(for: other, service: service) }
+                save()
+            }
+        }
+    }
 }
 
 extension View {
@@ -547,7 +471,7 @@ struct EngineSelectionView: View {
         }
         .navigationTitle(LocalizedStringKey(profile == .ocr ? "OCR Engine" : "Translation Engine"))
         .sheet(item: $editing) { service in
-            NavigationStack { AIServiceEditor(service: service) }
+            NavigationStack { ServiceEditor(service: service) }
         }
         // The new service joins the order once the sheet is gone: its
         // permission question cannot appear on top of a closing sheet.
@@ -680,7 +604,7 @@ struct ProviderIcon: View {
             if preset == .other {
                 Image(systemName: "slider.horizontal.3").resizable().scaledToFit().foregroundStyle(.blue).padding(5)
             } else {
-                Image("provider-" + preset.rawValue).renderingMode(.original).resizable().scaledToFit().padding(3)
+                Image(preset.iconName).renderingMode(.original).resizable().scaledToFit().padding(3)
             }
         }.background(.white, in: RoundedRectangle(cornerRadius: 8)).accessibilityHidden(true)
     }

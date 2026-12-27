@@ -26,6 +26,8 @@ struct ScreenTranslateApp: App {
             preferences.set("apple", forKey: "translationEngine")
             // Isolate UI-test defaults from a previous shared-Keychain snapshot.
             try? KeychainStore().save("", for: .sharedPreferences)
+            try? KeychainStore().save("", for: .chatGPT)
+            UserDefaults.standard.removeObject(forKey: "chatgpt.welcomed")
             preferences.removeObject(forKey: "preferences.bridge.bootstrapped")
             preferences.removeObject(forKey: "ai.services.v1")
             if ProcessInfo.processInfo.arguments.contains("--ui-test-services") {

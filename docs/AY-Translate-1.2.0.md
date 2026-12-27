@@ -8,6 +8,17 @@
 - 不内置模型 ID：列表由用户自己的密钥向服务商获取。
 - 旧版本读到新预设名会失败，因此从这一版起，不认识的预设按“其他”读取，地址不受影响。通过 iCloud 同步的设备请都升级到 1.2.0。
 
+## ChatGPT 会员登录（`ChatGPTPlan`、`ChatGPTSession`、`SignInCallbackListener`）
+
+- 按 OpenAI 给开源应用的 [Sign in with ChatGPT 文档](https://developers.openai.com/siwc/token-sharing-open-source) 实现，无需申请，也不含任何客户端密钥。文档以电脑为例，没有明确写支持 iPhone；[官方论坛](https://community.openai.com/t/is-sign-in-with-chatgpt-open-source-plan-usage-supported-in-native-ios-apps/1422280)里有人在 iPhone 上用同样的方法登录成功。
+- 登录页在 App 内的 `SFSafariViewController` 打开（换成外部 Safari，App 会被挂起而收不到结果）。授权后浏览器访问 `http://127.0.0.1:<随机端口>/auth/callback`，由只在登录期间存在、只监听本机的 `NWListener` 接收。使用 PKCE、`state`、`nonce`，并用 OpenAI 公布的公钥核对 ID Token 签名。
+- 令牌存在钥匙串的独立条目，由所有 ChatGPT 服务共用，不进入 iCloud 同步或配置导出：续期会让旧令牌失效，两台设备共用会互相挤掉。主 App 与分享扩展用共享偏好里的短时标记错开续期。
+- 翻译请求只发往 `https://api.openai.com/v1/responses`；该服务的地址不可编辑，被改动则拒绝使用。这个接口只返回流式结果，必须收到 `response.completed` 才算完整。
+- 额度用完、账号或地区不可用、需要重新登录时不重试，显示原因并换下一个服务。
+- 移除最后一个 ChatGPT 服务时会退出登录并通知 OpenAI 撤销令牌。
+- 自动化测试用本地假服务器走完登录、验签、续期和退出，并在模拟器里用真实的应用内浏览器完成回跳；OpenAI 的真实登录页和真实额度需要会员账号，未做自动化测试。
+- Claude：Anthropic [不允许](https://code.claude.com/docs/en/legal-and-compliance)第三方应用使用 Claude 会员登录。Gemini：谷歌只在 2027 年 1 月 9 日前的试点中向 [7 款指定编程工具](https://aistudio.google.com/docs/google-ai-plan-in-other-apps)开放 Ultra 会员，其他应用使用属违规。因此两者仍用 API Key。
+
 ## 价格与图片能力（`AIModelCatalog`、`ModelCatalogStore`）
 
 - 数据来自公开的 `models.dev/api.json`，按接口域名对应到服务商，只保留认识的服务商后约 300 KB，存在缓存目录，最多每 12 小时更新一次（带 ETag）。只在主 App 下载；分享扩展用已保存的价格。

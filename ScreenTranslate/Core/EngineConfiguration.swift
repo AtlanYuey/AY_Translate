@@ -46,6 +46,10 @@ nonisolated struct AIServiceConfiguration: Codable, Equatable, Sendable {
 
     var requestModelID: String { normalizedModelID(model) }
 
+    /// Answered by the user's ChatGPT plan: one fixed address with its own
+    /// request format, never a prefix the user can edit.
+    var usesChatGPTPlan: Bool { baseURL == ChatGPTPlan.responsesURL }
+
     func endpoint() throws -> URL {
         guard var components = URLComponents(string: baseURL.trimmingCharacters(in: .whitespacesAndNewlines)),
               components.scheme?.lowercased() == "https",
@@ -54,6 +58,7 @@ nonisolated struct AIServiceConfiguration: Codable, Equatable, Sendable {
               components.query == nil, components.fragment == nil else {
             throw AIServiceError.invalidEndpoint
         }
+        if usesChatGPTPlan, let url = components.url { return url }
         let path = components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         components.path = path.hasSuffix("chat/completions") ? "/" + path : "/" + [path, "chat/completions"].filter { !$0.isEmpty }.joined(separator: "/")
         guard let url = components.url else { throw AIServiceError.invalidEndpoint }
@@ -69,6 +74,7 @@ nonisolated struct AIServiceConfiguration: Codable, Equatable, Sendable {
     }
 
     func modelsEndpoint() throws -> URL {
+        if usesChatGPTPlan { return ChatGPTPlan.modelsURL }
         let chat = try endpoint()
         return chat.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("models")
     }
@@ -84,6 +90,7 @@ nonisolated enum AIServiceError: LocalizedError, Equatable {
     case invalidEndpoint, missingModel, invalidResponse, invalidRegions, incompleteTranslation
     case requestTooLarge, responseTooLarge, transport, http(Int), wrongTargetLanguage
     case outputTruncated, contentBlocked, emptyResponse
+    case chatGPTSignIn, planLimit, planUnavailable
 
     /// Stable, content-free reason codes for on-device diagnostics.
     var diagnosticCode: String {
@@ -95,12 +102,22 @@ nonisolated enum AIServiceError: LocalizedError, Equatable {
         case .invalidResponse: "invalid_json"
         case .invalidRegions: "invalid_regions"
         case .transport: "transport"
+        case .chatGPTSignIn: "chatgpt_sign_in"
+        case .planLimit: "chatgpt_plan_limit"
+        case .planUnavailable: "chatgpt_plan_unavailable"
         default: "configuration_or_output"
         }
     }
 
+    /// About the user's ChatGPT plan: worth explaining, and no use asking the
+    /// same service again for the rest of the screen.
+    var concernsPlan: Bool { [.chatGPTSignIn, .planLimit, .planUnavailable].contains(self) }
+
     var errorDescription: String? {
         switch self {
+        case .chatGPTSignIn: "Sign in to ChatGPT again in this service’s settings."
+        case .planLimit: "The usage limit of your ChatGPT plan, or the limit you set for this app, was reached. Open Manage Usage in this service’s settings."
+        case .planUnavailable: "ChatGPT plan usage is not available for this account or region."
         case .invalidEndpoint: "Use an HTTPS Base URL without credentials, query parameters, or fragments. Include the provider’s API prefix, for example /v1."
         case .missingModel: "Enter a model name in the selected AI engine’s settings."
         case .invalidResponse: "The AI service did not return the requested JSON. Try another model or use Apple’s engine."
