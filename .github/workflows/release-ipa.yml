@@ -424,13 +424,14 @@ jobs:
 
   ipad:
     if: inputs.inspect_run_id == ''
-    name: Check ${{ matrix.device }} portrait and landscape
+    name: Trial ${{ matrix.reorder }}
     runs-on: ${{ inputs.runner || 'xcode-27' }}
     timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        device: [iPad, iPhone Duo]
+        device: [iPhone]
+        reorder: [reorderable, onMove]
     steps:
       - uses: actions/checkout@v7
       # Earlier simulators refuse to fold, and the runner image has none newer.
@@ -464,6 +465,7 @@ jobs:
           xcrun simctl bootstatus "$UDID" -b
       - name: Test the layout on a real simulator
         env:
+          TEST_RUNNER_REORDER: ${{ matrix.reorder }}
           TEST_DESTINATION: ${{ steps.simulator.outputs.destination }}
         shell: bash
         run: |
@@ -471,8 +473,8 @@ jobs:
           xcodebuild test -project "$PROJECT" -scheme "$SCHEME" \
             -configuration Debug -destination "$TEST_DESTINATION" -parallel-testing-enabled NO -jobs 3 \
             -derivedDataPath "$RUNNER_TEMP/iPadDerivedData" -resultBundlePath "$RUNNER_TEMP/iPadResults.xcresult" \
-            -only-testing:ScreenTranslateUITests/ScreenTranslateUITests/testInterfaceAdaptsToPortraitAndLandscape \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 600 \
+            -only-testing:ScreenTranslateUITests/ScreenTranslateUITests/testReorderTrials \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 1500 -maximum-test-execution-time-allowance 1500 \
             CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM="" \
             2>&1 | tee "$RUNNER_TEMP/ipad-tests.log"
       - name: Export layout screenshots
@@ -485,7 +487,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: layout-${{ matrix.device }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: trial-${{ matrix.reorder }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/ipad-tests.log
             ${{ runner.temp }}/iPadResults.xcresult

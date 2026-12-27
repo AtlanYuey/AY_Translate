@@ -583,7 +583,7 @@ struct EngineSelectionView: View {
             row(service, at: chain.firstIndex { $0.id == service.id } ?? 0)
         }
         #if compiler(>=6.4)
-        if #available(iOS 27.0, *) { rows.reorderable() } else { rows.onMove(perform: moveRows) }
+        if #available(iOS 27.0, *), !reorderTrialUsesOnMove { rows.reorderable() } else { rows.onMove(perform: moveRows) }
         #else
         rows.onMove(perform: moveRows)
         #endif
@@ -695,12 +695,14 @@ struct EngineSelectionView: View {
     }
 }
 
+private let reorderTrialUsesOnMove = ProcessInfo.processInfo.arguments.contains("--ui-test-on-move")
+
 private struct ServiceReordering: ViewModifier {
     let move: ([UUID], UUID?) -> Void
 
     func body(content: Content) -> some View {
         #if compiler(>=6.4)
-        if #available(iOS 27.0, *) {
+        if #available(iOS 27.0, *), !reorderTrialUsesOnMove {
             content.reorderContainer(for: SavedAIService.self) { change in
                 switch change.destination.position {
                 case .before(let id): move(change.sources, id)
