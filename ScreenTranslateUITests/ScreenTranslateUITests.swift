@@ -123,8 +123,10 @@ final class ScreenTranslateUITests: XCTestCase {
         func row(_ name: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: "order." + name).firstMatch }
         XCTAssertTrue(row("Alpha").waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertLessThan(row("Alpha").frame.minY, row("Bravo").frame.minY)
-        row("Alpha").press(forDuration: 1.2, thenDragTo: row("Charlie"), withVelocity: .slow, thenHoldForDuration: 0.5)
-        let moved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in row("Alpha").frame.minY > row("Bravo").frame.minY }, object: nil)
+        // Pause before letting go, as a person does: the system cancels a drop
+        // that ends while a slow simulator is still making room for the row.
+        row("Alpha").press(forDuration: 1.2, thenDragTo: row("Charlie"), withVelocity: .slow, thenHoldForDuration: 1.2)
+        let moved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in row("Alpha").frame.minY > row("Charlie").frame.minY }, object: nil)
         let result = XCTWaiter.wait(for: [moved], timeout: 10)
         let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         capture.name = "使用顺序-长按拖动后"; capture.lifetime = .keepAlways; add(capture)
@@ -139,44 +141,6 @@ final class ScreenTranslateUITests: XCTestCase {
         add.tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Bravo")).firstMatch.waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["New AI Service…"].exists)
-    }
-
-    /// Temporary comparison of the two reorder interfaces.
-    func testReorderTrials() throws {
-        executionTimeAllowance = 1500
-        let onMove = ProcessInfo.processInfo.environment["REORDER"] == "onMove"
-        let app = XCUIApplication()
-        app.launchArguments = ["--ui-test-reset", "--ui-test-services", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + (onMove ? ["--ui-test-on-move"] : [])
-        app.launch()
-        let settings = app.buttons["Settings"].firstMatch
-        XCTAssertTrue(settings.waitForExistence(timeout: 20))
-        settings.tap()
-        let engine = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Translation Engine")).firstMatch
-        XCTAssertTrue(engine.waitForExistence(timeout: 10))
-        engine.tap()
-        func row(_ name: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: "order." + name).firstMatch }
-        XCTAssertTrue(row("Alpha").waitForExistence(timeout: 10))
-        func order() -> [String] { ["Alpha", "Bravo", "Charlie"].map { ($0, row($0).frame.minY) }.sorted { $0.1 < $1.1 }.map(\.0) }
-        var lines: [String] = []
-        for (speed, velocity) in [("slow", XCUIGestureVelocity.slow), ("fast", .fast)] {
-            for hold in [0.0, 0.3, 0.6, 1.2] {
-                var moved = 0, results: [String] = []
-                for trial in 0..<6 {
-                    let before = order()
-                    let down = trial % 2 == 0
-                    let source = down ? before[0] : before[2], target = down ? before[2] : before[0]
-                    row(source).press(forDuration: 0.9, thenDragTo: row(target), withVelocity: velocity, thenHoldForDuration: hold)
-                    RunLoop.current.run(until: Date().addingTimeInterval(1.5))
-                    let after = order()
-                    if after != before { moved += 1 }
-                    results.append(before.map { String($0.prefix(1)) }.joined() + ">" + after.map { String($0.prefix(1)) }.joined())
-                }
-                lines.append("REORDER-TRIAL \(onMove ? "onMove" : "reorderable") \(speed) hold=\(hold) moved=\(moved)/6 \(results.joined(separator: " "))")
-                print(lines.last!)
-            }
-        }
-        let summary = XCTAttachment(string: lines.joined(separator: "\n"))
-        summary.name = "reorder-trials"; summary.lifetime = .keepAlways; add(summary)
     }
 
     func testInterfaceAdaptsToPortraitAndLandscape() throws {
