@@ -164,6 +164,9 @@ private struct ChatGPTServiceForm: View {
     }
 
     private func pageClosed() {
+        #if DEBUG
+        ChatGPTFixture.pageClosed()
+        #endif
         pageIsOpen = false
         // Closed by hand: nothing will arrive any more.
         if !finishing { signingIn?.cancel() }

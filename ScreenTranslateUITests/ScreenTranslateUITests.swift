@@ -166,7 +166,11 @@ final class ScreenTranslateUITests: XCTestCase {
         preset.tap()
         let signIn = app.buttons["chatgpt.sign-in"].firstMatch
         XCTAssertTrue(signIn.waitForExistence(timeout: 10), app.debugDescription)
+        // Reading the screen while the browser's process goes away can block the
+        // app and the simulator for minutes. The app tells when it is gone.
+        let closed = XCTDarwinNotificationExpectation(notificationName: "com.atlanyuey.translate.test.page-closed")
         signIn.tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 60), .completed)
         let welcome = app.alerts.buttons["Got it"].firstMatch
         let signedIn = welcome.waitForExistence(timeout: 60)
         let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())

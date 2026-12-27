@@ -25,6 +25,11 @@ final class ChatGPTFixture {
         URL(string: attempt.redirectURI + "?" + ChatGPTPlan.encoded([("code", attempt.nonce), ("client_id", "oaiapp_fixture"), ("state", attempt.state)]))!
     }
 
+    static func pageClosed() {
+        guard shared != nil else { return }
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName("com.atlanyuey.translate.test.page-closed" as CFString), nil, nil, true)
+    }
+
     func respond(to request: URLRequest) async throws -> (Data, URLResponse) {
         let form = URLComponents(string: "?" + String(decoding: request.httpBody ?? Data(), as: UTF8.self))?.queryItems ?? []
         func field(_ name: String) -> String? { form.first { $0.name == name }?.value }
