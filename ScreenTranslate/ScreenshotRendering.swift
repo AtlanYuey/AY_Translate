@@ -131,7 +131,7 @@ enum ScreenshotRendering {
         let metrics = glyphMetrics(for: text)
         func measured(_ size: CGFloat) -> CGRect {
             (text as NSString).boundingRect(with: CGSize(width: max(0.0001, area.width), height: .greatestFiniteMagnitude),
-                options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: UIFont.systemFont(ofSize: size, weight: .semibold)], context: nil)
+                options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: OverlayTypeface.font(size)], context: nil)
         }
         func fits(_ size: CGFloat) -> Bool {
             let bounds = measured(size)
@@ -188,7 +188,7 @@ enum ScreenshotRendering {
         let textHeight = max(rect.height, fontSize * metrics.inkRatio) + leading
         let textRect = CGRect(x: rect.minX, y: rect.midY - textHeight / 2, width: rect.width, height: textHeight)
         let bounds = (text as NSString).boundingRect(with: CGSize(width: max(0.0001, textRect.width), height: .greatestFiniteMagnitude),
-            options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: UIFont.systemFont(ofSize: fontSize, weight: .semibold)], context: nil)
+            options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: OverlayTypeface.font(fontSize)], context: nil)
         return TextLayout(sourceRect: rect, textRect: textRect, fontSize: fontSize,
                           lineLimit: max(1, Int((textRect.height + fontSize * 0.001) / fontLineHeight)),
                           coverPadding: lineHeight * 0.06, vertical: nil,
@@ -204,7 +204,7 @@ enum ScreenshotRendering {
         // CTLine includes actual fallback glyphs (e.g. Chinese/Japanese), unlike
         // capHeight alone. Bound measurement work on long model responses.
         let sample = String(text.prefix(256)).replacingOccurrences(of: "\n", with: " ")
-        let referenceFont = UIFont.systemFont(ofSize: 100, weight: .semibold)
+        let referenceFont = OverlayTypeface.font(100)
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: sample, attributes: [
             .font: referenceFont
         ]) as CFAttributedString)
@@ -213,7 +213,7 @@ enum ScreenshotRendering {
         CTLineGetTypographicBounds(line, &ascent, &descent, &leading)
         let inkRatio = height.isFinite && height > 0 ? min(1.5, max(0.5, height / 100)) : 1
         // Fallback CJK/Arabic fonts can have different ascent and descent from
-        // UIFont.systemFont. Measure the actual text, including those runs.
+        // the chosen font. Measure the actual text, including those runs.
         // Text/NSString also reserve the primary font's line height when every
         // visible glyph comes from a fallback font. Use the larger of the two.
         let lineHeight = max(referenceFont.lineHeight, ascent + descent + leading) / 100
@@ -222,7 +222,7 @@ enum ScreenshotRendering {
 
     private static func fittedFontSize(for text: String, in rect: CGRect, preferred: CGFloat, metrics: GlyphMetrics) -> CGFloat {
         func fits(_ size: CGFloat) -> Bool {
-            let font = UIFont.systemFont(ofSize: size, weight: .semibold)
+            let font = OverlayTypeface.font(size)
             let leading = max(0, size * (metrics.lineHeightRatio - metrics.inkRatio))
             let bounds = (text as NSString).boundingRect(
                 with: CGSize(width: max(0.0001, rect.width), height: .greatestFiniteMagnitude),
@@ -426,7 +426,7 @@ enum ScreenshotRendering {
         context.saveGState()
         context.clip(to: layout.textRect.insetBy(dx: -layout.fontSize * 0.08, dy: -layout.fontSize * 0.08))
         UIGraphicsPushContext(context)
-        let font = UIFont.systemFont(ofSize: layout.fontSize, weight: .semibold)
+        let font = OverlayTypeface.font(layout.fontSize)
         let outline: UIColor = color == .white ? .black : .white
         let ink: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
         func draw(_ attributes: [NSAttributedString.Key: Any]) {

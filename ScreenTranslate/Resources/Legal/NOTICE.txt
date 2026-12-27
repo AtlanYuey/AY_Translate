@@ -17,4 +17,6 @@ Share extension lifecycle and memory handling, optional iCloud settings sync,
 new branding, and the com.atlanyuey.translate application identity.
 
 Provider icon artwork includes LobeHub Icons (MIT). See ProviderIcons-LICENSE.
+The app includes AtlanYuey Sans SC and AtlanYuey Sans R SC (SemiBold), under the
+SIL OFL 1.1. See AtlanYueySans-OFL. Source: https://github.com/AtlanYuey/AY-Fonts
 The Yomogi font is used only by the test suite, under its bundled SIL OFL 1.1.

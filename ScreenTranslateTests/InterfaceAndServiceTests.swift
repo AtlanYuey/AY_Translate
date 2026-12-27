@@ -898,6 +898,50 @@ final class InterfaceAndServiceTests: XCTestCase {
         XCTAssertEqual(app.account.registrations.count, 1, "Signing in again reuses the registration")
     }
 
+    func testTranslationsUseTheChosenAppleAYOrImportedFont() async throws {
+        defer { settings.overlayFont = .system }
+        /// The fonts CoreText really draws a text with.
+        func fonts(_ text: String) -> Set<String> {
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: OverlayTypeface.font(20)]))
+            return Set((CTLineGetGlyphRuns(line) as! [CTRun]).map { run in
+                let attributes = CTRunGetAttributes(run) as! [String: Any]
+                return CTFontCopyPostScriptName(attributes[kCTFontAttributeName as String] as! CTFont) as String
+            })
+        }
+        for (rounded, name) in [(false, "AtlanYueySansSC-SemiBold"), (true, "AtlanYueySansRSC-SemiBold")] {
+            settings.overlayFont = .atlanYuey(rounded: rounded)
+            XCTAssertEqual(fonts("你好，世界 Hello 123"), [name])
+            let korean = fonts("한국어")
+            XCTAssertFalse(korean.contains(name) || korean.contains("LastResort"), "Missing characters come from the system: \(korean)")
+        }
+
+        let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        let file = temporary.appendingPathComponent("My: Font \(UUID().uuidString.prefix(6)).ttf"), broken = temporary.appendingPathComponent("Broken.ttf")
+        try FileManager.default.copyItem(at: XCTUnwrap(OverlayTypeface.atlanYueyFile(rounded: true)), to: file)
+        try Data("not a font".utf8).write(to: broken)
+        XCTAssertThrowsError(try ImportedFonts.add(broken))
+        let added = try ImportedFonts.add(file)
+        XCTAssertTrue(ImportedFonts.faces().contains { $0.font == added })
+        XCTAssertFalse(ImportedFonts.faces().contains { $0.file == "Broken.ttf" })
+        settings.overlayFont = added
+        XCTAssertEqual(fonts("你好"), ["AtlanYueySansRSC-SemiBold"])
+        XCTAssertEqual(AppSettings(defaults: defaults, keyStore: keys).overlayFont, added, "The choice is kept")
+        try ImportedFonts.remove(file.lastPathComponent)
+        settings.reloadOverlayFont()
+        XCTAssertEqual(OverlayTypeface.font(20), .systemFont(ofSize: 20, weight: .semibold), "A deleted file leaves the system font")
+
+        let chinese = await Task.detached { AppleFonts.writing("请保留原来的排版", language: "zh-Hans") }.value
+        let english = await Task.detached { AppleFonts.writing("Keep the layout", language: "en") }.value
+        let list = XCTAttachment(string: "zh-Hans\n" + chinese.map { "\($0.name) \($0.id) \($0.needsDownload)" }.joined(separator: "\n") + "\n\nen\n" + english.map { "\($0.name) \($0.id) \($0.needsDownload)" }.joined(separator: "\n"))
+        list.name = "苹果字体列表"; list.lifetime = .keepAlways; add(list)
+        let pingFang = try XCTUnwrap(chinese.first { $0.id.hasPrefix("PingFangSC") })
+        XCTAssertGreaterThan(english.count, 20)
+        settings.overlayFont = .apple(pingFang.id)
+        XCTAssertEqual(fonts("你好"), [pingFang.id])
+    }
+
     func testChineseFullScreenAndSettingsSnapshots() async throws {
         settings.interfaceLanguage = .simplifiedChinese
         await attach(Color.black.overlay { ProcessingEdgeGlow() }, name: "处理中-彩色边缘提示")
@@ -930,6 +974,12 @@ final class InterfaceAndServiceTests: XCTestCase {
         XCTAssertEqual(state.document?.blocks.count, fixture.blocks.count)
         try settings.removeService(provider.id)
         await attach(TranslationResultView().environmentObject(state).environmentObject(settings).environmentObject(state.history), name: "中文-全屏结果-无导航栏与底栏")
+        for (rounded, name) in [(false, "黑体"), (true, "圆体")] {
+            settings.overlayFont = .atlanYuey(rounded: rounded)
+            await attach(TranslationResultView().environmentObject(state).environmentObject(settings).environmentObject(state.history), name: "中文-结果-AY-" + name)
+        }
+        await attach(NavigationStack { OverlayFontView() }.environmentObject(settings).environment(\.locale, settings.interfaceLocale), name: "中文-译文字体")
+        settings.overlayFont = .system
         await attach(NavigationStack { SettingsView() }.environmentObject(settings).environmentObject(state.history).environment(\.locale, settings.interfaceLocale), name: "中文-设置")
         await attach(NavigationStack { SettingsView() }.environmentObject(settings).environmentObject(state.history).environment(\.locale, settings.interfaceLocale).preferredColorScheme(.dark), name: "中文-深色设置")
         let a = SavedAIService(name: "DeepSeek 日常翻译", preset: .deepSeek, configuration: .init(baseURL: AIProviderPreset.deepSeek.baseURL, model: "deepseek-chat"))

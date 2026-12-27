@@ -17,7 +17,7 @@ B20000000000000000000003 = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
 B20000000000000000000007 = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (Info.plist, ScreenTranslate.entitlements); target = 1D480245301A3A6C004AB49D;};
-B20000000000000000000008 = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (ScreenTranslateApp.swift, ContentView.swift, HistoryView.swift, OnboardingView.swift, TranslateScreenshotIntent.swift, ShortcutInstaller.swift, "Resources/TranslateScreen.shortcut", "Assets.xcassets", Info.plist, ScreenTranslate.entitlements); target = B20000000000000000000005;};
+B20000000000000000000008 = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (ScreenTranslateApp.swift, ContentView.swift, HistoryView.swift, OnboardingView.swift, TranslateScreenshotIntent.swift, ShortcutInstaller.swift, "Resources/TranslateScreen.shortcut", "Resources/Fonts/AtlanYueySansSC-SemiBold.ttf", "Resources/Fonts/AtlanYueySansRSC-SemiBold.ttf", "Assets.xcassets", Info.plist, ScreenTranslate.entitlements); target = B20000000000000000000005;};
 B20000000000000000000009 = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (Info.plist, ScreenTranslateShare.entitlements); target = B20000000000000000000005;};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 

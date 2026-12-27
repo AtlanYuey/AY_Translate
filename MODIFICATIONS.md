@@ -103,6 +103,10 @@ AY Translate 由 AtlanYuey 于 2026 年基于 [Translate Screen](https://github.
 - `ScreenTranslate/TranslationEngine.swift`
 - `ScreenTranslate/TranslationResultView.swift`
 - `ScreenTranslate/ar.lproj/InfoPlist.strings`
+- `ScreenTranslate/ChatGPTFixture.swift`
+- `ScreenTranslate/ChatGPTServiceView.swift`
+- `ScreenTranslate/ChatGPTSession.swift`
+- `ScreenTranslate/Core/ChatGPTPlan.swift`
 - `ScreenTranslate/de.lproj/InfoPlist.strings`
 - `ScreenTranslate/en.lproj/InfoPlist.strings`
 - `ScreenTranslate/es.lproj/InfoPlist.strings`
@@ -110,8 +114,15 @@ AY Translate 由 AtlanYuey 于 2026 年基于 [Translate Screen](https://github.
 - `ScreenTranslate/it.lproj/InfoPlist.strings`
 - `ScreenTranslate/ja.lproj/InfoPlist.strings`
 - `ScreenTranslate/ko.lproj/InfoPlist.strings`
+- `ScreenTranslate/OverlayFont.swift`
+- `ScreenTranslate/OverlayFontView.swift`
 - `ScreenTranslate/pt.lproj/InfoPlist.strings`
+- `ScreenTranslate/Resources/Fonts/AtlanYueySansRSC-SemiBold.ttf`
+- `ScreenTranslate/Resources/Fonts/AtlanYueySansSC-SemiBold.ttf`
+- `ScreenTranslate/Resources/Legal/AtlanYueySans-OFL.txt`
 - `ScreenTranslate/ru.lproj/InfoPlist.strings`
+- `ScreenTranslate/ServiceTesting.swift`
+- `ScreenTranslate/SignInCallbackListener.swift`
 - `ScreenTranslate/zh-Hans.lproj/InfoPlist.strings`
 - `ScreenTranslate/zh-Hant.lproj/InfoPlist.strings`
 - `ScreenTranslateShare/Info.plist`
@@ -124,6 +135,7 @@ AY Translate 由 AtlanYuey 于 2026 年基于 [Translate Screen](https://github.
 - `Shortcuts/TranslateScreen.unsigned.plist`
 - `Tests/ScreenTranslationCoreTests/AIRecognitionPlacementTests.swift`
 - `Tests/ScreenTranslationCoreTests/BubbleTextTests.swift`
+- `Tests/ScreenTranslationCoreTests/ChatGPTPlanTests.swift`
 - `Tests/ScreenTranslationCoreTests/Fixtures/OFL.txt`
 - `Tests/ScreenTranslationCoreTests/Fixtures/README.md`
 - `Tests/ScreenTranslationCoreTests/Fixtures/Yomogi-Regular.ttf`

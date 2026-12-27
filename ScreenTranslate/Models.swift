@@ -266,6 +266,15 @@ final class AppSettings: ObservableObject {
     @Published var overlayTextScale: Double {
         didSet { persist(overlayTextScale, forKey: "overlayTextScale") }
     }
+    /// The typeface of translations drawn on images. Kept on this device:
+    /// another one may not have the same files.
+    @Published var overlayFont: OverlayFont {
+        didSet {
+            persist(overlayFont.saved, forKey: "overlayFont")
+            if overlayFont != oldValue { reloadOverlayFont() }
+        }
+    }
+    @Published private(set) var overlayFontRevision = 0
     @Published var showsUnchangedText: Bool {
         didSet { persist(showsUnchangedText, forKey: "showsUnchangedText") }
     }
@@ -322,6 +331,7 @@ final class AppSettings: ObservableObject {
         appleIntelligenceTranslation = defaults.bool(forKey: "appleIntelligenceTranslation")
         let textScale = defaults.double(forKey: "overlayTextScale")
         overlayTextScale = textScale == 0 ? 1 : min(1.8, max(0.8, textScale))
+        overlayFont = OverlayFont(saved: defaults.string(forKey: "overlayFont"))
         showsUnchangedText = defaults.bool(forKey: "showsUnchangedText")
         showsTextDetailsOnTap = defaults.bool(forKey: "showsTextDetailsOnTap")
         defaultResultMode = ResultDisplayMode(rawValue: defaults.string(forKey: "defaultResultMode") ?? "") ?? .overlay
@@ -333,6 +343,19 @@ final class AppSettings: ObservableObject {
         iCloudIncludesAPIKeys = defaults.bool(forKey: "iCloudSyncAPIKeys")
         iCloudSyncEnabled = defaults.bool(forKey: "iCloudSyncEnabled")
         configureCloudSync()
+        if isPersistentSettings { reloadOverlayFont() }
+    }
+
+    func reloadOverlayFont() {
+        OverlayTypeface.select(overlayFont)
+        overlayFontRevision += 1
+        guard case .apple(let name) = overlayFont, !AppleFonts.isAvailable(name) else { return }
+        let wanted = overlayFont
+        Task {
+            guard await AppleFonts.activate(name), overlayFont == wanted else { return }
+            OverlayTypeface.select(wanted)
+            overlayFontRevision += 1
+        }
     }
 
     func text(_ key: String) -> String { AppLocalization.text(key, language: interfaceLanguage) }
@@ -353,6 +376,7 @@ final class AppSettings: ObservableObject {
         showsUnchangedText = saved.showsUnchangedText
         showsTextDetailsOnTap = saved.showsTextDetailsOnTap
         aiAssistEnabled = saved.aiAssistEnabled; aiAssistAsks = saved.aiAssistAsks; appleIntelligenceTranslation = saved.appleIntelligenceTranslation; usageLedger = saved.usageLedger
+        overlayFont = saved.overlayFont
         overlayTextScale = saved.overlayTextScale; defaultResultMode = saved.defaultResultMode
         interfaceLanguage = saved.interfaceLanguage; serviceCatalog = saved.serviceCatalog; serviceMigrationError = saved.serviceMigrationError
     }

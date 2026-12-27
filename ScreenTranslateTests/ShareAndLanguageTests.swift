@@ -173,6 +173,7 @@ final class ShareAndLanguageTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(LegalNotices.text("NOTICE")).contains("Bahaa"))
         XCTAssertTrue(try XCTUnwrap(LegalNotices.text("Apache-2.0")).contains("Apache License"))
         XCTAssertTrue(try XCTUnwrap(LegalNotices.text("ProviderIcons-MIT")).contains("LobeHub"))
+        XCTAssertTrue(try XCTUnwrap(LegalNotices.text("AtlanYueySans-OFL")).contains("AtlanYuey"))
         let path = Bundle.main.bundleURL.appendingPathComponent("PlugIns/ScreenTranslateShare.appex/Info.plist")
         let plist = try XCTUnwrap(PropertyListSerialization.propertyList(from: Data(contentsOf: path), format: nil) as? [String: Any])
         let settings = try XCTUnwrap(plist["NSExtension"] as? [String: Any])

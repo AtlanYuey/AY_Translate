@@ -203,7 +203,7 @@ struct TranslationResultView: View {
                     FullTextContent(document: document).contentMargins(.bottom, 90)
                 } else {
                     ZoomableScreenshot(document: document, showsOriginal: mode == .original || processing, appearance: settings.appearance,
-                                       textScale: settings.overlayTextScale, showUnchanged: settings.showsUnchangedText, allowsTextDetails: settings.showsTextDetailsOnTap, palette: palette, restorations: restorations, resetZoom: resetZoom,
+                                       textScale: settings.overlayTextScale, fontRevision: settings.overlayFontRevision, showUnchanged: settings.showsUnchangedText, allowsTextDetails: settings.showsTextDetailsOnTap, palette: palette, restorations: restorations, resetZoom: resetZoom,
                                        zoomChanged: { imageZoom = $0 }, allowsDismiss: !processing, dismissAction: { if !processing { close() } }) { selectedBlock = $0 }
                         .id(document.id)
                 }
@@ -362,6 +362,9 @@ private struct ZoomableScreenshot: View {
     let showsOriginal: Bool
     let appearance: TranslationAppearance
     let textScale: Double
+    /// Not read here: a new value means the shared typeface has changed, and
+    /// everything has to be measured and drawn again.
+    let fontRevision: Int
     let showUnchanged: Bool
     let allowsTextDetails: Bool
     let palette: [UUID: SampledColor]
@@ -396,7 +399,7 @@ private struct ZoomableScreenshot: View {
                         }.frame(width: fitted.width, height: fitted.height).allowsHitTesting(false)
                         ForEach(document.blocks.filter { $0.shouldOverlay(showUnchanged: showUnchanged) }) { block in
                             if let layout = layouts[block.id] {
-                            OverlayTextView(block: block, layout: layout, canvasSize: fitted, appearance: appearance, isRTL: document.target.isRightToLeft, textScale: textScale, color: palette[block.id] ?? SampledColor(red: 1, green: 1, blue: 1), restoration: restorations[block.id]) { select(block) }
+                            OverlayTextView(block: block, layout: layout, canvasSize: fitted, appearance: appearance, isRTL: document.target.isRightToLeft, textScale: textScale, fontRevision: fontRevision, color: palette[block.id] ?? SampledColor(red: 1, green: 1, blue: 1), restoration: restorations[block.id]) { select(block) }
                                 .allowsHitTesting(allowsTextDetails)
                             }
                         }
@@ -414,6 +417,7 @@ private struct OverlayTextView: View {
     let appearance: TranslationAppearance
     let isRTL: Bool
     let textScale: Double
+    let fontRevision: Int
     let color: SampledColor
     let restoration: ScreenshotRendering.RestoredRegion?
     let onTap: () -> Void

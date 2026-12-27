@@ -14,7 +14,8 @@ struct LegalNoticesView: View {
     private let notices = [
         ("Project attribution", "NOTICE"),
         ("Apache License 2.0", "Apache-2.0"),
-        ("Provider icons · MIT", "ProviderIcons-MIT")
+        ("Provider icons · MIT", "ProviderIcons-MIT"),
+        ("AtlanYuey Sans · OFL 1.1", "AtlanYueySans-OFL")
     ]
     var body: some View {
         List(notices, id: \.1) { title, file in

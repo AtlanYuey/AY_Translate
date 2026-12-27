@@ -22,6 +22,10 @@ struct ScreenTranslateApp: App {
             preferences.set("automatic", forKey: "defaultSourceLanguage")
             preferences.set("en", forKey: "defaultTargetLanguage")
             preferences.set(false, forKey: "saveTranslationHistory")
+            // The Share extension draws with the font inside the app around it.
+            let share = ProcessInfo.processInfo.arguments.contains("--ui-test-share")
+            preferences.set(share ? "atlanyuey:rounded" : "system", forKey: "overlayFont")
+            preferences.set(share, forKey: "showsUnchangedText")
             preferences.set("appleVision", forKey: "ocrEngine")
             preferences.set("apple", forKey: "translationEngine")
             // Isolate UI-test defaults from a previous shared-Keychain snapshot.

@@ -19,6 +19,15 @@
 - 自动化测试用本地假服务器走完登录、验签、续期和退出，并在模拟器里用真实的应用内浏览器完成回跳；OpenAI 的真实登录页和真实额度需要会员账号，未做自动化测试。
 - Claude：Anthropic [不允许](https://code.claude.com/docs/en/legal-and-compliance)第三方应用使用 Claude 会员登录。Gemini：谷歌只在 2027 年 1 月 9 日前的试点中向 [7 款指定编程工具](https://aistudio.google.com/docs/google-ai-plan-in-other-apps)开放 Ultra 会员，其他应用使用属违规。因此两者仍用 API Key。
 
+## 译文字体（`OverlayFont`、`OverlayTypeface`、`OverlayFontView`）
+
+- 测量和绘制译文都经过 `OverlayTypeface.font(_:)`，屏幕显示与导出一致。界面文字仍用系统字体。
+- 字体文件用 `CTFontManagerCreateFontDescriptorsFromURL` 直接读取，不注册：同名字体不会冲突，文件由系统按需映射，不会整个占用分享扩展的内存。可变字体取字重 600，与默认的半粗体一致。
+- 缺字用系统字体的同一字重补齐。
+- 内置 AtlanYuey Sans SC 与 R SC 的 SemiBold（来自 AY-Fonts 1.0，未改动），只打包进主 App；分享扩展从外层 App 的包里读取。其他地区和字重文件较大，由用户自行导入。
+- 导入的文件存在 App Group 容器的 `Fonts` 目录。签名时去掉了 App Group 的话，分享扩展读不到导入的文件，会改用系统字体。
+- 字体选择不随 iCloud 同步，因为另一台设备不一定有同一个文件。
+
 ## 价格与图片能力（`AIModelCatalog`、`ModelCatalogStore`）
 
 - 数据来自公开的 `models.dev/api.json`，按接口域名对应到服务商，只保留认识的服务商后约 300 KB，存在缓存目录，最多每 12 小时更新一次（带 ETag）。只在主 App 下载；分享扩展用已保存的价格。

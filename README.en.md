@@ -40,6 +40,7 @@ AY Translate lets you choose separate engines for text recognition and translati
 | --- | --- |
 | In-place translation | Places translations using the position, size and direction of the original text. Manga dialogue is grouped by speech bubble, with support for vertical Japanese. |
 | On-device by default | Uses Apple Vision and Apple Translation without an account or API key. The system may need to download language models on first use. |
+| Translation font | Use Apple’s fonts, the built-in [AtlanYuey Sans](https://github.com/AtlanYuey/AY-Fonts) and its rounded design, or import your own TTF, OTF and TTC files. |
 | Your choice of AI services | 45 providers built in, including OpenAI, Claude, Gemini, Grok, DeepSeek, Qwen, Doubao, Kimi, GLM and OpenRouter, plus any compatible or self-hosted service. Go, Plus, Pro and Business subscribers can sign in with ChatGPT instead of using an API key. Set separate service orders for OCR and translation: touch, hold and drag to rearrange. If a service fails or reaches its spending limit, the next one takes over, with the on-device engine as the final fallback. |
 | AI-assisted OCR | Start on-device and use AI only when the image needs a second pass, for example for handwriting, stylized lettering or missed text. You can ask the app to confirm before calling AI. |
 | Screenshot shortcut | Bind the included shortcut to the Action button or Back Tap. Read the result over the app you were using. |
