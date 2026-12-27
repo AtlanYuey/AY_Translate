@@ -45,6 +45,9 @@ final class SourceViewController: UIViewController {
 
     private func share() {
         invocation += 1
+        // Once is enough to see the chosen font: a debug build takes long to
+        // clear the background of every text on this page.
+        if invocation == 2 { AppSettings.shared.showsUnchangedText = false }
         let controller = UIActivityViewController(activityItems: [Self.testImage(invocation)], applicationActivities: nil)
         if traitCollection.userInterfaceIdiom == .phone {
             controller.modalPresentationStyle = .pageSheet

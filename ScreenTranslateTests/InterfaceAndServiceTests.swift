@@ -915,6 +915,27 @@ final class InterfaceAndServiceTests: XCTestCase {
             XCTAssertFalse(korean.contains(name) || korean.contains("LastResort"), "Missing characters come from the system: \(korean)")
         }
 
+        // A dense page must not become slow with a large font file.
+        let blocks = (0..<40).map { index in
+            RecognizedBlock(id: UUID(), original: "Line", translation: "第\(index)处译文，字数不多也不少，应该很快排好。",
+                boundingBox: CGRect(x: 0.05 + 0.5 * Double(index % 2), y: 0.95 - 0.045 * Double(index / 2), width: 0.4, height: 0.03), confidence: 1, sourceLineHeight: 0.015)
+        }
+        let canvas = CGSize(width: 390, height: 844)
+        func seconds(_ font: OverlayFont) -> Double {
+            settings.overlayFont = font
+            let start = CFAbsoluteTimeGetCurrent()
+            _ = UIGraphicsImageRenderer(size: canvas).image { renderer in
+                let layouts = ScreenshotRendering.textLayouts(for: blocks, canvasSize: canvas, textScale: 1)
+                for block in blocks { ScreenshotRendering.drawText(block.translation, layout: layouts[block.id]!, color: .black, isRTL: false, in: renderer.cgContext) }
+            }
+            return CFAbsoluteTimeGetCurrent() - start
+        }
+        let choices: [OverlayFont] = [.system, .atlanYuey(rounded: false), .atlanYuey(rounded: true)]
+        let first = choices.map(seconds), again = choices.map(seconds)
+        let speed = XCTAttachment(string: "40 texts; system, AtlanYuey Sans, R\nfirst: \(first)\nagain: \(again)")
+        speed.name = "字体排版耗时"; speed.lifetime = .keepAlways; add(speed)
+        XCTAssertLessThan(again[1...].max()!, again[0] * 4 + 0.1, "\(first) \(again)")
+
         let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: temporary) }
