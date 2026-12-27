@@ -6,57 +6,18 @@ protocol APIKeyStoring {
     func save(_ key: String, for profile: APIKeySlot) throws
 }
 
-/// All presets use the vendor's documented OpenAI-compatible endpoint.
-/// Model IDs remain editable: availability changes independently of the app.
-nonisolated enum AIProviderPreset: String, CaseIterable, Codable, Identifiable, Sendable {
-    case deepSeek, gemini, openAI, qwen, siliconFlow, moonshot, zhipu, openRouter, other
-    var id: Self { self }
-
-    var name: String {
-        switch self {
-        case .deepSeek: "DeepSeek"
-        case .gemini: "Gemini"
-        case .openAI: "OpenAI"
-        case .qwen: "通义千问"
-        case .siliconFlow: "硅基流动"
-        case .moonshot: "月之暗面 · Kimi"
-        case .zhipu: "智谱 · GLM"
-        case .openRouter: "OpenRouter"
-        case .other: "OpenAI（其他）"
-        }
-    }
-
-    var baseURL: String {
-        switch self {
-        case .deepSeek: "https://api.deepseek.com/v1"
-        case .gemini: "https://generativelanguage.googleapis.com/v1beta/openai"
-        case .openAI, .other: "https://api.openai.com/v1"
-        case .qwen: "https://dashscope.aliyuncs.com/compatible-mode/v1"
-        case .siliconFlow: "https://api.siliconflow.cn/v1"
-        case .moonshot: "https://api.moonshot.cn/v1"
-        case .zhipu: "https://open.bigmodel.cn/api/paas/v4"
-        case .openRouter: "https://openrouter.ai/api/v1"
-        }
-    }
-
-    var supportsVision: Bool { self != .deepSeek }
-
-    /// Providers that bill in either currency depending on the account: the
-    /// user chooses. Everyone else bills in US dollars.
-    var billsInYuanOrDollars: Bool { [.deepSeek, .qwen, .siliconFlow, .moonshot, .zhipu, .other].contains(self) }
-    var defaultCurrency: String { [.deepSeek, .qwen, .siliconFlow, .moonshot, .zhipu].contains(self) ? "CNY" : "USD" }
-}
-
 nonisolated struct SavedAIService: Identifiable, Codable, Equatable, Sendable {
     var id: UUID
     var name: String
     var preset: AIProviderPreset
     var configuration: AIServiceConfiguration
     var supportsVision: Bool
-    /// Price per million tokens. Filled in from the provider when it
-    /// publishes prices, otherwise entered by the user.
+    /// Price per million tokens in the billing currency.
     var inputPrice: Double? = nil
     var outputPrice: Double? = nil
+    /// Whether the app keeps the price up to date by itself. nil (services
+    /// saved by older versions) keeps a price the user typed in.
+    var automaticPrice: Bool? = nil
     /// "USD" or "CNY"; nil means the provider's usual currency.
     var currency: String? = nil
     /// Monthly spending limit in that currency; nil when the limit is off.
@@ -66,7 +27,8 @@ nonisolated struct SavedAIService: Identifiable, Codable, Equatable, Sendable {
         guard let inputPrice, let outputPrice, inputPrice >= 0, outputPrice >= 0, inputPrice + outputPrice > 0 else { return nil }
         return AIPrice(input: inputPrice, output: outputPrice)
     }
-    var billingCurrency: String { preset.billsInYuanOrDollars ? (currency ?? preset.defaultCurrency) : "USD" }
+    var usesAutomaticPrice: Bool { automaticPrice ?? (price == nil || preset == .openRouter) }
+    var billingCurrency: String { preset.billsInYuanOrDollars ? (currency ?? preset.defaultCurrency(baseURL: configuration.baseURL)) : "USD" }
     var currencySymbol: String { billingCurrency == "CNY" ? "¥" : "$" }
 
     init(id: UUID = UUID(), name: String? = nil, preset: AIProviderPreset = .other, configuration: AIServiceConfiguration? = nil, supportsVision: Bool? = nil) {

@@ -67,7 +67,7 @@ nonisolated struct SpeechBubble: Sendable, Equatable {
     }
 }
 
-extension SpeechBubble {
+nonisolated extension SpeechBubble {
     /// The separate bubbles inside one outline. Two speech bubbles drawn
     /// overlapping share a single enclosed area; where their outlines cross,
     /// the shape has a notch on each side. A short cut between two deep

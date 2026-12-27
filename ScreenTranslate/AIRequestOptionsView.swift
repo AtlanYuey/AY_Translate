@@ -16,7 +16,7 @@ struct AIRequestOptionsView: View {
                     ForEach(AIParameterPreset.allCases) { Text(LocalizedStringKey($0.name)).tag($0) }
                 }
             } footer: {
-                Text("Model defaults sends no reasoning override. Choose only parameters supported by your model; stronger reasoning can increase latency. Gemini's compatible API also accepts reasoning_effort on supported models.")
+                Text("Automatic asks known providers for little or no reasoning, which is fastest and does not make translations worse. Choose another preset only if your model supports it; stronger reasoning takes longer and costs more.")
             }
             Section {
                 TextField("JSON object", text: $options.bodyJSON, axis: .vertical)

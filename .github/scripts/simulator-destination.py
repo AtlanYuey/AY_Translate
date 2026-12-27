@@ -5,8 +5,8 @@ import re
 import sys
 
 family = sys.argv[1] if len(sys.argv) > 1 else "iPhone"
-if family not in {"iPhone", "iPad"}:
-    sys.exit("Expected iPhone or iPad simulator family")
+if family not in {"iPhone", "iPad", "iPhone Duo"}:
+    sys.exit("Expected iPhone, iPad or iPhone Duo simulator family")
 devices = json.load(sys.stdin)["devices"]
 candidates = []
 for runtime, entries in devices.items():
@@ -14,6 +14,9 @@ for runtime, entries in devices.items():
     if not match or tuple(map(int, match.groups())) < (26, 5):
         continue
     for device in entries:
+        # The foldable has its own check; "iPhone" means a regular one.
+        if family == "iPhone" and device["name"].startswith("iPhone Duo"):
+            continue
         if device.get("isAvailable") and device["name"].startswith(family):
             candidates.append((tuple(map(int, match.groups())), device["name"], device["udid"]))
 if not candidates:

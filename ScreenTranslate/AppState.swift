@@ -402,10 +402,11 @@ final class AppState: ObservableObject {
         }
         phase = .translating
         appleRequestID = processID
-        let signature = (resolvedSource?.minimalIdentifier ?? source.rawValue) + ":" + target.rawValue
+        let strategy: TranslationSession.Strategy = settings.appleIntelligenceTranslation ? .highFidelity : .lowLatency
+        let signature = (resolvedSource?.minimalIdentifier ?? source.rawValue) + ":" + target.rawValue + (settings.appleIntelligenceTranslation ? ":fluent" : "")
         if signature != cachedAppleLanguages || cachedAppleConfiguration == nil {
             cachedAppleLanguages = signature
-            cachedAppleConfiguration = TranslationSession.Configuration(source: resolvedSource, target: target.localeLanguage, preferredStrategy: .lowLatency)
+            cachedAppleConfiguration = TranslationSession.Configuration(source: resolvedSource, target: target.localeLanguage, preferredStrategy: strategy)
         }
         // Repeated screenshots with the same languages must restart the
         // view-bound session even if SwiftUI coalesces updates.
@@ -458,20 +459,35 @@ final class AppState: ObservableObject {
             let indices = Dictionary(uniqueKeysWithValues: current.blocks.indices.map { (current.blocks[$0].id.uuidString, $0) })
             var completed = Set<String>()
             var lastPublish = ContinuousClock.now
-            for try await response in session.translate(batch: requests) {
-                guard isActive(processID) else { session.cancel(); return }
-                guard let key = response.clientIdentifier, let index = indices[key],
-                      !response.targetText.isEmpty, completed.insert(key).inserted else { continue }
-                guard response.targetLanguage.languageCode == current.target.localeLanguage?.languageCode else {
-                    throw AIServiceError.incompleteTranslation
-                }
-                current.blocks[index].translation = response.targetText
-                translatedBlockCount = current.blocks.count - pendingAppleIDs.count + completed.count
-                if lastPublish.duration(to: .now) >= .milliseconds(80) {
-                    document = current
-                    lastPublish = .now
+            @MainActor func run(_ session: TranslationSession, _ requests: [TranslationSession.Request]) async throws {
+                for try await response in session.translate(batch: requests) {
+                    guard isActive(processID) else { session.cancel(); return }
+                    guard let key = response.clientIdentifier, let index = indices[key],
+                          !response.targetText.isEmpty, completed.insert(key).inserted else { continue }
+                    guard response.targetLanguage.languageCode == current.target.localeLanguage?.languageCode else {
+                        throw AIServiceError.incompleteTranslation
+                    }
+                    current.blocks[index].translation = response.targetText
+                    translatedBlockCount = current.blocks.count - pendingAppleIDs.count + completed.count
+                    if lastPublish.duration(to: .now) >= .milliseconds(80) {
+                        document = current
+                        lastPublish = .now
+                    }
                 }
             }
+            if settings.appleIntelligenceTranslation, let source = appleResolvedSource {
+                // Apple Intelligence can decline a text or stop part-way. The
+                // standard models then translate whatever is still missing.
+                do { try await run(session, requests) }
+                catch {
+                    if error is CancellationError || Task.isCancelled { throw error }
+                    diagnostics?.event("apple_intelligence_fallback")
+                }
+                let missing = requests.filter { !completed.contains($0.clientIdentifier ?? "") }
+                if !missing.isEmpty, isActive(processID) {
+                    try await run(TranslationSession(installedSource: source, target: current.target.localeLanguage, preferredStrategy: .lowLatency), missing)
+                }
+            } else { try await run(session, requests) }
             guard isActive(processID) else { return }
             guard completed.count == requests.count else { throw AIServiceError.incompleteTranslation }
             document = current

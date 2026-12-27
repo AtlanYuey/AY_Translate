@@ -27,7 +27,7 @@ nonisolated enum AIParameterPreset: String, CaseIterable, Codable, Identifiable,
     var id: Self { self }
     var name: String {
         switch self {
-        case .modelDefault: "Model defaults"
+        case .modelDefault: "Automatic"
         case .openAINone: "OpenAI · No reasoning"
         case .low: "Reasoning · Low"
         case .medium: "Reasoning · Medium"

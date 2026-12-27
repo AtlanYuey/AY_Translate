@@ -858,11 +858,12 @@ final class InterfaceAndServiceTests: XCTestCase {
         await attach(NavigationStack {
             AIRequestOptionsView(options: .constant(AIRequestOptions(preset: .deepSeekFast, bodyJSON: #"{"temperature":0.2}"#)))
         }.environmentObject(settings).environment(\.locale, settings.interfaceLocale), name: "中文-模型预设与自定义参数")
-        await attach(List {
+        await attach(LazyVGrid(columns: Array(repeating: GridItem(), count: 5), spacing: 12) {
             ForEach(AIProviderPreset.allCases) { preset in
-                HStack { ProviderIcon(preset: preset).frame(width: 32, height: 32); Text(preset.name) }
+                VStack { ProviderIcon(preset: preset).frame(width: 32, height: 32); Text(preset.name).font(.caption2).lineLimit(1) }
             }
-        }.preferredColorScheme(.dark), name: "服务商品牌标志-完整显示")
+        }.padding().preferredColorScheme(.dark), name: "服务商品牌标志-完整显示")
+        await attach(NavigationStack { ServicePresetPicker() }.environmentObject(settings).environment(\.locale, settings.interfaceLocale), name: "中文-选择服务商")
 
         executionTimeAllowance = 120
         settings.interfaceLanguage = .simplifiedChinese
@@ -888,6 +889,9 @@ final class InterfaceAndServiceTests: XCTestCase {
         let a = SavedAIService(name: "DeepSeek 日常翻译", preset: .deepSeek, configuration: .init(baseURL: AIProviderPreset.deepSeek.baseURL, model: "deepseek-chat"))
         let b = SavedAIService(name: "Gemini 图像识别", preset: .gemini, configuration: .init(baseURL: AIProviderPreset.gemini.baseURL, model: "gemini-2.5-flash"))
         try settings.saveService(a, keyReplacement: nil); try settings.saveService(b, keyReplacement: nil)
+        for service in [a, b] { settings.grantConsent(for: .translation, service: service) }
+        try settings.setChain([a.id, b.id], for: .translation)
+        await attach(NavigationStack { EngineSelectionView(profile: .translation) }.environmentObject(settings).environment(\.locale, settings.interfaceLocale), name: "中文-翻译使用顺序")
         await attach(NavigationStack { AIServicesView() }.environmentObject(settings).environment(\.locale, settings.interfaceLocale).preferredColorScheme(.dark), name: "中文-多服务管理")
         await attach(NavigationStack { AIServiceEditor(service: b) }.environmentObject(settings).environment(\.locale, settings.interfaceLocale).preferredColorScheme(.dark), name: "中文-自定义服务名称与接口")
         for language in [InterfaceLanguage.spanish, .japanese, .korean] {

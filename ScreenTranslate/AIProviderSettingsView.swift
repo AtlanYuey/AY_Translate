@@ -53,29 +53,99 @@ struct AIServicesView: View {
     }
 }
 
-private struct ServicePresetPicker: View {
+/// Every built-in provider by region, searchable in any of its names.
+struct ServicePresetPicker: View {
+    /// Called with the new service after it was saved.
+    var didSave: (SavedAIService) -> Void = { _ in }
+    @EnvironmentObject private var settings: AppSettings
     @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+
+    private func presets(in group: AIProviderPreset.Group) -> [AIProviderPreset] {
+        AIProviderPreset.allCases.filter { $0.group == group && $0.matches(query, localizedName: settings.text($0.name)) }
+    }
+
     var body: some View {
         List {
-            Section {
-                ForEach(AIProviderPreset.allCases) { preset in
-                    NavigationLink {
-                        AIServiceEditor(service: SavedAIService(preset: preset)) { dismiss() }
-                    } label: {
-                        HStack(spacing: 14) {
-                            ProviderIcon(preset: preset).frame(width: 28, height: 28)
-                            Text(LocalizedStringKey(preset.name))
-                            Spacer()
-                            if preset == .deepSeek { Text("Text Only").font(.caption).foregroundStyle(.secondary) }
-                        }.padding(.vertical, 5)
+            ForEach(AIProviderPreset.Group.allCases, id: \.self) { group in
+                let presets = presets(in: group)
+                if !presets.isEmpty {
+                    Section {
+                        ForEach(presets) { preset in
+                            NavigationLink {
+                                AIServiceEditor(service: SavedAIService(name: settings.text(preset.name), preset: preset)) { didSave($0); dismiss() }
+                            } label: {
+                                HStack(spacing: 14) {
+                                    ProviderIcon(preset: preset).frame(width: 28, height: 28)
+                                    Text(LocalizedStringKey(preset.name))
+                                }.padding(.vertical, 3)
+                            }
+                        }
+                    } header: { Text(LocalizedStringKey(group.title)) } footer: {
+                        if group == .custom { Text("Any service with an OpenAI-compatible HTTPS address, including self-hosted ones.") }
                     }
                 }
-            } footer: {
-                Text("Presets fill the official compatible endpoint. Enter a model available to your account. Use OpenAI (Other) for custom or self-hosted services.")
             }
         }
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search providers"))
+        .autocorrectionDisabled()
         .navigationTitle("Choose Provider")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+    }
+}
+
+/// The provider's models, newest first, with price and image support where
+/// the public list knows them.
+private struct ModelPicker: View {
+    let models: [String]
+    let configuration: AIServiceConfiguration
+    @Binding var selection: String
+    @ObservedObject private var store = ModelCatalogStore.shared
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+
+    private struct Row: Identifiable {
+        let id: String
+        let info: AIModelInfo?
+    }
+
+    private var rows: [Row] {
+        models.map { Row(id: $0, info: store.catalog.info(for: configuration, model: $0)) }
+            // Image, speech and embedding models cannot answer here.
+            .filter { $0.info?.writesText != false && (query.isEmpty || $0.id.localizedCaseInsensitiveContains(query)) }
+            .sorted { a, b in
+                let first = a.info?.released ?? "", second = b.info?.released ?? ""
+                return first == second ? a.id.localizedStandardCompare(b.id) == .orderedAscending : first > second
+            }
+    }
+
+    var body: some View {
+        List(rows) { row in
+            Button { selection = row.id; dismiss() } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(verbatim: row.id).foregroundStyle(.primary)
+                        if let price = row.info?.price {
+                            Text(verbatim: "$" + price.input.formatted() + " / $" + price.output.formatted()).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                    if row.info?.readsImages == true { Image(systemName: "photo").foregroundStyle(.secondary).accessibilityLabel("Supports Image Input") }
+                    if row.id == selection { Image(systemName: "checkmark").foregroundStyle(.blue) }
+                }
+            }.foregroundStyle(.primary)
+        }
+        .overlay { if rows.isEmpty { ContentUnavailableView.search(text: query) } }
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search models"))
+        .autocorrectionDisabled()
+        .safeAreaInset(edge: .bottom) {
+            Text("Input / output price per 1M tokens. The photo mark means the model can read images.")
+                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .padding(.horizontal, 20).padding(.vertical, 8).frame(maxWidth: .infinity).background(.bar)
+        }
+        .navigationTitle("Model").navigationBarTitleDisplayMode(.inline)
+        .task { await store.refresh() }
     }
 }
 
@@ -96,7 +166,8 @@ struct AIServiceEditor: View {
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.dismiss) private var dismiss
     @State var service: SavedAIService
-    var didSave: (() -> Void)?
+    var didSave: ((SavedAIService) -> Void)?
+    @ObservedObject private var modelStore = ModelCatalogStore.shared
     @State private var key = ""
     @State private var loadedKey = ""
     @State private var loadedEndpoint: URL?
@@ -104,7 +175,6 @@ struct AIServiceEditor: View {
     @State private var models: [String] = []
     @State private var discovering = false
     @State private var discoveryError: String?
-    @State private var modelSelection = "__other__"
     @State private var discoveryRevision = 0
     @State private var probeID = "en"
     @State private var probeResult: String?
@@ -117,7 +187,17 @@ struct AIServiceEditor: View {
     @State private var consent: CloudConsentRequest?
     @State private var priceNote: String?
 
-    private var priceIdentity: String { [service.configuration.baseURL, service.configuration.model, initialized ? "1" : "0"].joined(separator: "\n") }
+    private var priceIdentity: String {
+        [service.configuration.baseURL, service.configuration.model, service.billingCurrency, initialized && service.usesAutomaticPrice ? "1" : "0"].joined(separator: "\n")
+    }
+    /// A price typed in by hand is the user's own: stop updating it.
+    private func priceBinding(_ field: WritableKeyPath<SavedAIService, Double?>) -> Binding<Double?> {
+        Binding(get: { service[keyPath: field] }, set: { value in
+            guard value != service[keyPath: field] else { return }
+            service[keyPath: field] = value
+            service.automaticPrice = false
+        })
+    }
     private var discoveryIdentity: String { service.configuration.baseURL + "\n" + key + "\n" + String(discoveryRevision) }
     private var probes: [TranslationProbe] { TranslationProbe.samples(excluding: settings.target.rawValue) }
     private var probe: TranslationProbe { probes.first { $0.id == probeID } ?? probes[0] }
@@ -130,6 +210,12 @@ struct AIServiceEditor: View {
                 TextField("Service Name", text: $service.name)
                     .keyboardType(.default).textInputAutocapitalization(.never).autocorrectionDisabled()
                 LabeledContent("Provider") { HStack { ProviderIcon(preset: service.preset).frame(width: 24, height: 24); Text(LocalizedStringKey(service.preset.name)) } }
+                if let international = service.preset.internationalURL, [service.preset.baseURL, international].contains(service.configuration.baseURL) {
+                    Picker("Platform", selection: $service.configuration.baseURL) {
+                        Text("China").tag(service.preset.baseURL)
+                        Text("International").tag(international)
+                    }
+                }
                 TextField("Base URL", text: $service.configuration.baseURL, axis: .vertical)
                     .keyboardType(.default).textInputAutocapitalization(.never).autocorrectionDisabled()
                     .accessibilityIdentifier("service.url")
@@ -138,16 +224,15 @@ struct AIServiceEditor: View {
                     .privacySensitive().accessibilityIdentifier("service.key")
             }
             Section {
+                TextField("Model Name", text: $service.configuration.model)
+                    .keyboardType(.default).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .accessibilityIdentifier("service.custom-model")
                 if !models.isEmpty {
-                    Picker("Model", selection: $modelSelection) {
-                        ForEach(models, id: \.self) { Text(verbatim: $0).tag($0) }
-                        Text("Other Model").tag("__other__")
+                    NavigationLink {
+                        ModelPicker(models: models, configuration: service.configuration, selection: $service.configuration.model)
+                    } label: {
+                        LabeledContent("Choose from List", value: String(models.count))
                     }.accessibilityIdentifier("service.models")
-                }
-                if modelSelection == "__other__" || models.isEmpty {
-                    TextField("Model Name", text: $service.configuration.model)
-                        .keyboardType(.default).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .accessibilityIdentifier("service.custom-model")
                 }
                 Button { discoveryRevision += 1 } label: {
                     HStack { Label("Fetch Available Models", systemImage: "arrow.clockwise"); Spacer(); if discovering { ProgressView() } }
@@ -155,7 +240,7 @@ struct AIServiceEditor: View {
                 if let discoveryError { Text(settings.text(discoveryError)).font(.footnote).foregroundStyle(.secondary) }
                 Toggle("Supports Image Input", isOn: $service.supportsVision)
             } header: { Text("Model") } footer: {
-                Text("Pasting a key fetches the provider’s model list. If listing is unavailable, choose Other Model and enter its ID. Enable image input only for a vision-capable model.")
+                Text("Pasting a key fetches the provider’s model list. You can also type a model ID. Image input is set automatically for known models; change it if the provider says otherwise.")
             }
             Section {
                 NavigationLink {
@@ -224,8 +309,8 @@ struct AIServiceEditor: View {
                 guard !Task.isCancelled, identity == discoveryIdentity else { return }
                 models = available
                 service.configuration.model = service.configuration.requestModelID
-                if service.configuration.model.isEmpty, let first = available.first { service.configuration.model = first }
-                modelSelection = available.contains(service.configuration.model) ? service.configuration.model : "__other__"
+                if service.configuration.model.isEmpty, available.count == 1 { service.configuration.model = available[0] }
+                await modelStore.refresh()
             } catch is CancellationError { }
             catch { if identity == discoveryIdentity { discoveryError = error.localizedDescription } }
             if identity == discoveryIdentity { discovering = false }
@@ -234,29 +319,40 @@ struct AIServiceEditor: View {
 
     var body: some View {
         form
-        .onChange(of: modelSelection) { _, value in
-            if value != "__other__" { service.configuration.model = value }
-        }
         .task(id: priceIdentity) {
-            // Providers that publish prices fill these fields in themselves,
-            // every time this page opens; a discount shows up here.
-            guard initialized, !service.configuration.model.isEmpty else { return }
-            do { try await Task.sleep(for: .milliseconds(900)) } catch { return }
-            if let price = await OpenAIClient().price(configuration: service.configuration, apiKey: key), !Task.isCancelled {
-                service.inputPrice = price.input; service.outputPrice = price.output
-                priceNote = "Price provided by the service and kept up to date automatically."
-            } else if !Task.isCancelled {
-                priceNote = "This provider does not publish prices. Enter the price from its pricing page; update it when it changes."
+            // Kept current by itself unless a price was typed in: from the
+            // provider if it publishes prices, else from the public list.
+            guard initialized, service.usesAutomaticPrice, !service.configuration.model.isEmpty else { priceNote = nil; return }
+            do { try await Task.sleep(for: .milliseconds(700)) } catch { return }
+            var price: AIPrice?
+            if service.preset == .openRouter || AIModelCatalog.providerKey(for: service.configuration) == nil {
+                price = await OpenAIClient().price(configuration: service.configuration, apiKey: key)
+            } else {
+                await modelStore.refresh()
+                price = modelStore.catalog.price(for: service)
+            }
+            guard !Task.isCancelled, service.usesAutomaticPrice else { return }
+            if let price {
+                service.inputPrice = price.input; service.outputPrice = price.output; service.automaticPrice = true
+                priceNote = service.billingCurrency == "CNY" ? "Converted from the US dollar price at today’s rate. Updated automatically." : "Updated automatically."
+            } else {
+                priceNote = "No published price was found for this model. Enter it from the provider’s pricing page."
             }
         }
         .onChange(of: service.configuration.baseURL) { _, _ in
-            models = []; modelSelection = "__other__"; discoveryError = nil; discovering = false
+            models = []; discoveryError = nil; discovering = false
+            forgetAutomaticPrice()
             // Do not send a saved credential automatically to an edited host/path.
             if (try? service.configuration.endpoint()) != loadedEndpoint, key == loadedKey { key = "" }
             cancelTest()
         }
         .onChange(of: key) { _, _ in cancelTest() }
-        .onChange(of: service.configuration.model) { _, _ in cancelTest() }
+        .onChange(of: service.configuration.model) { _, _ in
+            if initialized, let info = modelStore.catalog.info(for: service.configuration) { service.supportsVision = info.readsImages }
+            forgetAutomaticPrice()
+            cancelTest()
+        }
+        .onChange(of: service.billingCurrency) { _, _ in forgetAutomaticPrice() }
         .onChange(of: service.configuration.requestOptions) { _, _ in cancelTest() }
         .onChange(of: probeID) { _, _ in cancelTest() }
         .onChange(of: settings.target) { _, _ in cancelTest() }
@@ -280,11 +376,12 @@ struct AIServiceEditor: View {
                     Text(verbatim: "$ USD").tag("USD")
                 }
             }
+            Toggle("Automatic Price", isOn: Binding(get: { service.usesAutomaticPrice }, set: { service.automaticPrice = $0 }))
             LabeledContent("Input price / 1M tokens") {
-                TextField("0", value: $service.inputPrice, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                TextField("0", value: priceBinding(\.inputPrice), format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
             }
             LabeledContent("Output price / 1M tokens") {
-                TextField("0", value: $service.outputPrice, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                TextField("0", value: priceBinding(\.outputPrice), format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
             }
             if let priceNote { Text(LocalizedStringKey(priceNote)).font(.footnote).foregroundStyle(.secondary) }
             LabeledContent("This month") { usageFigures(entry.monthUsage, cost: entry.monthCost, symbol: symbol) }
@@ -317,6 +414,12 @@ struct AIServiceEditor: View {
             Text(verbatim: output)
             if service.price != nil || cost > 0 { Text(verbatim: amount).foregroundStyle(.primary) }
         }.font(.callout.monospacedDigit())
+    }
+
+    /// An automatic price belongs to one model in one currency.
+    private func forgetAutomaticPrice() {
+        guard initialized, service.usesAutomaticPrice else { return }
+        service.inputPrice = nil; service.outputPrice = nil
     }
 
     private func cancelTest() {
@@ -380,7 +483,7 @@ struct AIServiceEditor: View {
             service.name = service.name.trimmingCharacters(in: .whitespacesAndNewlines)
             try settings.saveService(service, keyReplacement: key == loadedKey ? nil : key)
             key = ""; loadedKey = ""
-            didSave?()
+            didSave?(service)
             dismiss()
         } catch { self.error = error.localizedDescription }
     }
@@ -415,12 +518,16 @@ extension View {
 /// The order AI services are tried in for one job. The first is used; a later
 /// one takes over when an earlier one fails or reaches its spending limit;
 /// the on-device engine is always the last resort (and the only one when the
-/// order is empty).
+/// order is empty). Rows are dragged to reorder and swiped to remove; adding
+/// happens in the same list, where the new service will appear.
 struct EngineSelectionView: View {
     @EnvironmentObject private var settings: AppSettings
     let profile: AIProfile
     @State private var error: String?
     @State private var consent: CloudConsentRequest?
+    @State private var editing: SavedAIService?
+    @State private var creating = false
+    @State private var created: SavedAIService?
 
     private var chain: [SavedAIService] { settings.chain(for: profile) }
     private var unused: [SavedAIService] {
@@ -430,53 +537,103 @@ struct EngineSelectionView: View {
 
     var body: some View {
         List {
+            orderSection
+            if profile == .ocr { assistSection } else { appleSection }
             Section {
-                ForEach(Array(chain.enumerated()), id: \.element.id) { index, service in
-                    HStack(spacing: 10) {
-                        Text(verbatim: String(index + 1)).font(.footnote.monospacedDigit().weight(.semibold)).foregroundStyle(.secondary).frame(width: 16)
-                        ServiceRow(service: service)
-                        Spacer()
-                        if settings.isOverLimit(service) { Text("Limit reached").font(.caption).foregroundStyle(.orange) }
-                        Button { move(index, by: -1) } label: { Image(systemName: "chevron.up") }.disabled(index == 0)
-                        Button { move(index, by: 1) } label: { Image(systemName: "chevron.down") }.disabled(index == chain.count - 1)
-                        Button { setChain(chain.map(\.id).filter { $0 != service.id }) } label: { Image(systemName: "minus.circle.fill").foregroundStyle(.red) }
-                    }.buttonStyle(.borderless)
-                }
-                HStack(spacing: 10) {
-                    Text(verbatim: String(chain.count + 1)).font(.footnote.monospacedDigit().weight(.semibold)).foregroundStyle(.secondary).frame(width: 16)
-                    Label(LocalizedStringKey(profile == .ocr ? "Apple Vision · Free" : "Apple Translation · Free"), systemImage: "apple.logo")
-                    Spacer()
-                    Text(LocalizedStringKey(chain.isEmpty ? "In use" : "Last resort")).font(.caption).foregroundStyle(.secondary)
-                }
-            } header: { Text("Order of Use") } footer: {
-                Text("The first one is used. When it fails or reaches its spending limit the next one takes over, and you are told. The on-device engine is free and always last.")
-            }
-            if !unused.isEmpty {
-                Section("Add to the Order") {
-                    ForEach(unused) { service in
-                        Button { add(service) } label: {
-                            HStack { ServiceRow(service: service); Spacer(); Image(systemName: "plus.circle.fill").foregroundStyle(.green) }.foregroundStyle(.primary)
-                        }
-                    }
-                }
-            }
-            if profile == .ocr { assistSection }
-            Section {
-                NavigationLink { AIServicesView() } label: { Label("Manage AI Services", systemImage: "plus.circle") }
+                NavigationLink { AIServicesView() } label: { Label("Manage AI Services", systemImage: "server.rack") }
             } footer: {
                 Text(LocalizedStringKey(profile == .ocr ? "Only services with image input enabled are offered for OCR." : "Keys, prices and spending limits are set per service."))
             }
         }
         .navigationTitle(LocalizedStringKey(profile == .ocr ? "OCR Engine" : "Translation Engine"))
+        .sheet(item: $editing) { service in
+            NavigationStack { AIServiceEditor(service: service) }
+        }
+        // The new service joins the order once the sheet is gone: its
+        // permission question cannot appear on top of a closing sheet.
+        .sheet(isPresented: $creating, onDismiss: addCreated) {
+            NavigationStack { ServicePresetPicker { created = $0 } }
+        }
         .alert("Could Not Save", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK", role: .cancel) { error = nil }
         } message: { Text(settings.text(error ?? "")) }
         .cloudConsentAlert($consent, settings: settings)
     }
 
+    private var orderSection: some View {
+        Section {
+            ForEach(Array(chain.enumerated()), id: \.element.id) { index, service in
+                row(service, at: index)
+            }
+            .onMove { offsets, destination in
+                var ids = chain.map(\.id)
+                ids.move(fromOffsets: offsets, toOffset: destination)
+                setChain(ids)
+            }
+            addMenu
+            HStack(spacing: 10) {
+                number(chain.count + 1)
+                Label(LocalizedStringKey(profile == .ocr ? "Apple Vision · Free" : "Apple Translation · Free"), systemImage: "apple.logo")
+                Spacer()
+                Text(LocalizedStringKey(chain.isEmpty ? "In use" : "Last resort")).font(.caption).foregroundStyle(.secondary)
+            }
+        } header: { Text("Order of Use") } footer: {
+            Text("Touch and hold a service, then drag it to change the order. Swipe left to remove it. The first one is used; when it fails or reaches its spending limit the next one takes over, and you are told. The on-device engine is free and always last.")
+        }
+    }
+
+    private func number(_ value: Int) -> some View {
+        Text(verbatim: String(value)).font(.footnote.monospacedDigit().weight(.semibold)).foregroundStyle(.secondary).frame(width: 16)
+    }
+
+    private func row(_ service: SavedAIService, at index: Int) -> some View {
+        HStack(spacing: 10) {
+            number(index + 1)
+            ServiceRow(service: service)
+            Spacer()
+            if settings.isOverLimit(service) { Text("Limit reached").font(.caption).foregroundStyle(.orange) }
+            Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary).accessibilityHidden(true)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { editing = service }
+        .swipeActions {
+            Button("Remove", role: .destructive) { setChain(chain.map(\.id).filter { $0 != service.id }) }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("order." + service.name)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(named: Text("Move Up")) { move(index, by: -1) }
+        .accessibilityAction(named: Text("Move Down")) { move(index, by: 1) }
+    }
+
+    /// Saved services not yet in this order, or a new one.
+    private var addMenu: some View {
+        Menu {
+            ForEach(unused) { service in
+                Button { add(service) } label: { Text(verbatim: service.name); Text(verbatim: service.configuration.model) }
+            }
+            if !unused.isEmpty { Divider() }
+            Button("New AI Service…", systemImage: "plus") { creating = true }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "plus.circle.fill").foregroundStyle(.green).frame(width: 16)
+                Text("Add AI Service")
+                Spacer()
+            }.contentShape(Rectangle())
+        }.accessibilityIdentifier("order.add")
+    }
+
+    private var appleSection: some View {
+        Section {
+            Toggle("Translate with Apple Intelligence", isOn: $settings.appleIntelligenceTranslation)
+        } header: { Text("Apple Translation") } footer: {
+            Text("More fluent on-device translations, but slower. Devices without Apple Intelligence keep using the standard models, which also take over if it declines a text.")
+        }
+    }
+
     /// Whether the services above read every screenshot, or only the ones the
     /// device could not read reliably — and whether to ask first.
-    @ViewBuilder private var assistSection: some View {
+    private var assistSection: some View {
         Section {
             Toggle("AI Assistance (only when needed)", isOn: $settings.aiAssistEnabled)
             if settings.aiAssistEnabled {
@@ -487,6 +644,13 @@ struct EngineSelectionView: View {
                 ? "Add an AI service to the order above to use this."
                 : "On: Apple Vision reads first, and the services above are used only when its reading looks unreliable (handwriting, stylised lettering, unread speech bubbles). Off: the services above read every screenshot."))
         }.disabled(chain.isEmpty)
+    }
+
+    private func addCreated() {
+        guard let service = created else { return }
+        created = nil
+        if profile == .ocr && !service.supportsVision { error = "This service is configured for text only. Select a vision-capable model for OCR." }
+        else { add(service) }
     }
 
     private func add(_ service: SavedAIService) {

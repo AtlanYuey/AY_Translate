@@ -110,6 +110,37 @@ final class ScreenTranslateUITests: XCTestCase {
         XCTAssertFalse(app.tabBars.buttons["History"].exists)
     }
 
+    func testServicesAreReorderedByLongPressDragAndAddedInTheSameList() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-reset", "--ui-test-services", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let settings = app.buttons["Settings"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 20))
+        settings.tap()
+        let engine = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Translation Engine")).firstMatch
+        XCTAssertTrue(engine.waitForExistence(timeout: 10))
+        engine.tap()
+        func row(_ name: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: "order." + name).firstMatch }
+        XCTAssertTrue(row("Alpha").waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertLessThan(row("Alpha").frame.minY, row("Bravo").frame.minY)
+        row("Alpha").press(forDuration: 1.2, thenDragTo: row("Charlie"), withVelocity: .slow, thenHoldForDuration: 0.5)
+        let moved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in row("Alpha").frame.minY > row("Bravo").frame.minY }, object: nil)
+        let result = XCTWaiter.wait(for: [moved], timeout: 10)
+        let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        capture.name = "使用顺序-长按拖动后"; capture.lifetime = .keepAlways; add(capture)
+        XCTAssertEqual(result, .completed, app.debugDescription)
+
+        row("Bravo").swipeLeft()
+        app.buttons["Remove"].firstMatch.tap()
+        XCTAssertTrue(row("Bravo").waitForNonExistence(timeout: 10))
+        // The removed service is offered again right below the others.
+        let add = app.buttons["order.add"].firstMatch
+        XCTAssertGreaterThan(add.frame.minY, row("Alpha").frame.minY)
+        add.tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Bravo")).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["New AI Service…"].exists)
+    }
+
     func testInterfaceAdaptsToPortraitAndLandscape() throws {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-test-reset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]

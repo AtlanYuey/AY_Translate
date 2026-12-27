@@ -59,6 +59,12 @@ nonisolated struct OpenAIClient: Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         if !key.isEmpty { request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization") }
+        if request.url?.host?.lowercased() == "api.anthropic.com" {
+            // Only chat is OpenAI-compatible there; the list wants its own headers.
+            request.setValue(nil, forHTTPHeaderField: "Authorization")
+            request.setValue(key, forHTTPHeaderField: "x-api-key")
+            request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+        }
         let data: Data, response: URLResponse
         do { (data, response) = try await session.data(for: request) }
         catch {
@@ -68,7 +74,7 @@ nonisolated struct OpenAIClient: Sendable {
         try Task.checkCancellation()
         guard let response = response as? HTTPURLResponse else { throw AIServiceError.invalidResponse }
         guard (200..<300).contains(response.statusCode) else { throw AIServiceError.http(response.statusCode) }
-        guard data.count <= 2_000_000 else { throw AIServiceError.responseTooLarge }
+        guard data.count <= 8_000_000 else { throw AIServiceError.responseTooLarge }
         struct Model: Decodable { var id: String?; var name: String? }
         struct List: Decodable { var data: [Model]?; var models: [Model]? }
         guard let result = try? JSONDecoder().decode(List.self, from: data),
@@ -359,7 +365,9 @@ nonisolated struct OpenAIClient: Sendable {
         var body = try JSONSerialization.jsonObject(with: encoded) as! [String: Any]
         let parameters = try configuration.requestOptions?.parameters() ?? [:]
         let modelID = configuration.model.lowercased().split(separator: "/").last.map(String.init) ?? ""
-        let modernOpenAI = modelID.hasPrefix("gpt-5") || ["o1", "o3", "o4"].contains { modelID == $0 || modelID.hasPrefix($0 + "-") }
+        // OpenAI itself accepts the newer field for every chat model; elsewhere
+        // (gateways) it is needed for OpenAI's reasoning models only.
+        let modernOpenAI = configuration.isOfficialOpenAIEndpoint || Self.isOpenAIReasoningModel(modelID)
         if modernOpenAI && parameters["max_tokens"] == nil && parameters["max_completion_tokens"] == nil {
             body["max_completion_tokens"] = body.removeValue(forKey: "max_tokens")
         }
@@ -371,14 +379,15 @@ nonisolated struct OpenAIClient: Sendable {
             // contract fixed even when a model normally answers with prose.
             body["response_format"] = ["type": "json_object"]
         }
-        // Current Gemini models reason before answering unless told otherwise.
-        // On this endpoint that hidden reasoning is charged against max_tokens
-        // (a page transcription was cut off) and multiplies the waiting time,
-        // without improving a transcription or a short translation. Unless the
-        // user chose a reasoning setting, ask for the light level; a model
-        // that rejects the field is asked again without it.
-        let defaultsEffort = Self.usesLightReasoningByDefault(configuration: configuration, modelID: modelID, body: body)
-        if defaultsEffort { body["reasoning_effort"] = "low" }
+        // Current models reason before answering unless told otherwise. That
+        // hidden reasoning is charged against the output limit (a page
+        // transcription was cut off) and multiplies the waiting time, without
+        // improving a transcription or a short translation. Unless the user
+        // chose a setting, ask for the lightest one the provider documents; a
+        // model that rejects it is asked again without it, and remembered.
+        let reasoningIdentity = configuration.consentID
+        let light = Self.reasoningRejections.contains(reasoningIdentity) ? [:] : Self.lightReasoning(configuration: configuration, modelID: modelID, body: body)
+        body.merge(light) { chosen, _ in chosen }
         request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
         var data = Data()
         var response: URLResponse?
@@ -396,9 +405,9 @@ nonisolated struct OpenAIClient: Sendable {
             }
             try Task.checkCancellation()
             guard let http = response as? HTTPURLResponse else { break }
-            if defaultsEffort, !withdrewEffort, http.statusCode == 400 {
+            if !light.isEmpty, !withdrewEffort, http.statusCode == 400 || http.statusCode == 422 {
                 withdrewEffort = true
-                body.removeValue(forKey: "reasoning_effort")
+                for field in light.keys { body.removeValue(forKey: field) }
                 request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
                 continue
             }
@@ -409,6 +418,7 @@ nonisolated struct OpenAIClient: Sendable {
         }
         guard let response = response as? HTTPURLResponse else { throw AIServiceError.invalidResponse }
         guard (200..<300).contains(response.statusCode) else { throw AIServiceError.http(response.statusCode) }
+        if withdrewEffort { Self.reasoningRejections.insert(reasoningIdentity) }
         guard data.count <= 2_000_000 else { throw AIServiceError.responseTooLarge }
         do {
             let chat = try JSONDecoder().decode(ChatResponse.self, from: data)
@@ -428,12 +438,35 @@ nonisolated struct OpenAIClient: Sendable {
 }
 
 extension OpenAIClient {
-    /// Gemini on Google's OpenAI-compatible endpoint, with no reasoning or
-    /// thinking setting chosen by the user (preset or custom JSON).
-    nonisolated static func usesLightReasoningByDefault(configuration: AIServiceConfiguration, modelID: String, body: [String: Any]) -> Bool {
-        guard configuration.isGoogleCompatibilityEndpoint, modelID.hasPrefix("gemini-") else { return false }
-        return !["reasoning_effort", "reasoning", "thinking", "extra_body", "thinking_config"].contains { body[$0] != nil }
+    /// "gpt-5…", "gpt-6…", "o3-mini" and later: not gpt-4 or gpt-oss.
+    nonisolated static func isOpenAIReasoningModel(_ modelID: String) -> Bool {
+        modelID.range(of: #"^(gpt-([5-9]|[1-9]\d)|o[1-9])(\b|[-.])"#, options: .regularExpression) != nil
     }
+
+    /// The documented "think little or not at all" switch of the endpoint in
+    /// use. Empty when the user chose a reasoning setting (preset or custom
+    /// JSON) or when the provider's switch is not known.
+    nonisolated static func lightReasoning(configuration: AIServiceConfiguration, modelID: String, body: [String: Any]) -> [String: Any] {
+        let chosen = ["reasoning_effort", "reasoning", "thinking", "enable_thinking", "extra_body", "thinking_config"]
+        guard !chosen.contains(where: { body[$0] != nil }), let host = try? configuration.endpoint().host?.lowercased() else { return [:] }
+        switch host {
+        case "generativelanguage.googleapis.com" where configuration.isGoogleCompatibilityEndpoint && modelID.hasPrefix("gemini-"),
+             "api.openai.com" where isOpenAIReasoningModel(modelID),
+             "api.x.ai" where modelID.hasPrefix("grok-"):
+            return ["reasoning_effort": "low"]
+        case "api.deepseek.com",
+             "open.bigmodel.cn" where modelID.hasPrefix("glm-"), "api.z.ai" where modelID.hasPrefix("glm-"),
+             "ark.cn-beijing.volces.com", "ark.ap-southeast.bytepluses.com":
+            return ["thinking": ["type": "disabled"]]
+        case "dashscope.aliyuncs.com" where modelID.hasPrefix("qwen"), "dashscope-intl.aliyuncs.com" where modelID.hasPrefix("qwen"):
+            return ["enable_thinking": false]
+        default:
+            return [:]
+        }
+    }
+
+    /// Endpoint and model pairs that refused the switch, for this process.
+    nonisolated static let reasoningRejections = RejectionMemory()
 
     /// Accept a bare JSON object, a fenced code block, or an object surrounded
     /// by a short preamble (common for reasoning or chat-tuned models).
@@ -495,6 +528,13 @@ extension OpenAIClient {
         }
         return result
     }
+}
+
+nonisolated final class RejectionMemory: @unchecked Sendable {
+    private let lock = NSLock()
+    private var identities = Set<String>()
+    func contains(_ identity: String) -> Bool { lock.lock(); defer { lock.unlock() }; return identities.contains(identity) }
+    func insert(_ identity: String) { lock.lock(); defer { lock.unlock() }; identities.insert(identity) }
 }
 
 private nonisolated struct ChatRequest: Encodable {

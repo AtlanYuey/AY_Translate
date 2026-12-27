@@ -8,10 +8,10 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: "Hosted runner (use Intel if ARM capacity is unavailable)"
+        description: "Hosted runner"
         type: choice
-        default: macos-26
-        options: [macos-26-intel, macos-26]
+        default: xcode-27
+        options: [xcode-27, xcode-27-xlarge]
       inspect_run_id:
         description: "Optional: export diagnostics from an existing validation artifact instead of rebuilding"
         type: string
@@ -29,13 +29,13 @@ env:
   PROJECT: ScreenTranslate.xcodeproj
   SCHEME: ScreenTranslate
   APP_NAME: ScreenTranslate
-  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+  DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
 
 jobs:
   inspect:
     if: inputs.inspect_run_id != ''
     name: Inspect existing iOS test diagnostics
-    runs-on: ${{ inputs.runner || 'macos-26' }}
+    runs-on: ${{ inputs.runner || 'xcode-27' }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -83,7 +83,7 @@ jobs:
   build:
     if: inputs.inspect_run_id == ''
     name: Test and build unsigned IPA
-    runs-on: ${{ inputs.runner || 'macos-26' }}
+    runs-on: ${{ inputs.runner || 'xcode-27' }}
     timeout-minutes: 60
     outputs:
       version: ${{ steps.metadata.outputs.version }}
@@ -99,7 +99,7 @@ jobs:
           sysctl hw.memsize
           df -h "$RUNNER_TEMP"
           if [[ ! -d "$DEVELOPER_DIR" ]]; then
-            echo "::error::Runner image is missing Xcode 26.6. This is a toolchain prerequisite failure."
+            echo "::error::Runner image is missing Xcode 27.3. This is a toolchain prerequisite failure."
             exit 1
           fi
           xcodebuild -version
@@ -415,20 +415,24 @@ jobs:
 
   ipad:
     if: inputs.inspect_run_id == ''
-    name: Check iPad portrait and landscape
-    runs-on: ${{ inputs.runner || 'macos-26' }}
+    name: Check ${{ matrix.device }} portrait and landscape
+    runs-on: ${{ inputs.runner || 'xcode-27' }}
     timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPad, iPhone Duo]
     steps:
       - uses: actions/checkout@v4
-      - name: Choose an available iPad simulator
+      - name: Choose an available simulator
         id: simulator
         shell: bash
         run: |
           set -euo pipefail
           xcodebuild -version
           xcrun simctl list devices available --json > "$RUNNER_TEMP/ipad-simulators.json"
-          echo "destination=$(python3 .github/scripts/simulator-destination.py iPad < "$RUNNER_TEMP/ipad-simulators.json")" >> "$GITHUB_OUTPUT"
-      - name: Boot the selected iPad
+          echo "destination=$(python3 .github/scripts/simulator-destination.py "${{ matrix.device }}" < "$RUNNER_TEMP/ipad-simulators.json")" >> "$GITHUB_OUTPUT"
+      - name: Boot the selected device
         timeout-minutes: 15
         env:
           TEST_DESTINATION: ${{ steps.simulator.outputs.destination }}
@@ -437,7 +441,7 @@ jobs:
           set -euo pipefail
           UDID="${TEST_DESTINATION##*id=}"
           xcrun simctl bootstatus "$UDID" -b
-      - name: Test iPad layout on a real simulator
+      - name: Test the layout on a real simulator
         env:
           TEST_DESTINATION: ${{ steps.simulator.outputs.destination }}
         shell: bash
@@ -450,7 +454,7 @@ jobs:
             -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 600 \
             CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM="" \
             2>&1 | tee "$RUNNER_TEMP/ipad-tests.log"
-      - name: Export iPad screenshots
+      - name: Export layout screenshots
         if: always()
         shell: bash
         run: |
@@ -460,7 +464,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ipad-validation-${{ github.run_id }}-${{ github.run_attempt }}
+          name: layout-${{ matrix.device }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/ipad-tests.log
             ${{ runner.temp }}/iPadResults.xcresult
@@ -469,9 +473,41 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  minimum:
+    if: inputs.inspect_run_id == ''
+    name: Build and test on iOS 26 with Xcode 26
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test on the oldest supported system
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun simctl list devices available --json > "$RUNNER_TEMP/simulators.json"
+          DESTINATION="$(python3 .github/scripts/simulator-destination.py < "$RUNNER_TEMP/simulators.json")"
+          xcrun simctl bootstatus "${DESTINATION##*id=}" -b
+          xcodebuild test -project "$PROJECT" -scheme "$SCHEME" \
+            -configuration Debug -destination "$DESTINATION" -parallel-testing-enabled NO -jobs 3 \
+            -derivedDataPath "$RUNNER_TEMP/MinimumDerivedData" -resultBundlePath "$RUNNER_TEMP/MinimumResults.xcresult" \
+            -only-testing:ScreenTranslateTests \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 300 \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM="" \
+            2>&1 | tee "$RUNNER_TEMP/minimum-tests.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: minimum-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/minimum-tests.log
+          if-no-files-found: warn
+          retention-days: 14
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, vision, ipad]
+    needs: [build, vision, ipad, minimum]
     runs-on: ubuntu-latest
     permissions:
       contents: write

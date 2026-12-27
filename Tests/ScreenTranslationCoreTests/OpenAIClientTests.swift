@@ -149,6 +149,23 @@ final class OpenAIClientTests: XCTestCase {
         _ = try await service.translate([region], source: "English", target: "Spanish", configuration: configuration, apiKey: "")
     }
 
+    func testEachProvidersOwnSwitchAsksForLittleReasoning() {
+        func light(_ preset: AIProviderPreset, _ model: String, body: [String: Any] = [:]) -> String {
+            let fields = OpenAIClient.lightReasoning(configuration: .init(baseURL: preset.baseURL, model: model), modelID: model, body: body)
+            return fields.keys.sorted().joined()
+        }
+        XCTAssertEqual(light(.openAI, "gpt-6-luna"), "reasoning_effort")
+        XCTAssertEqual(light(.openAI, "gpt-4o"), "", "Not a reasoning model")
+        XCTAssertEqual(light(.xAI, "grok-4.7"), "reasoning_effort")
+        XCTAssertEqual(light(.deepSeek, "deepseek-flash"), "thinking")
+        XCTAssertEqual(light(.zhipu, "glm-5.4"), "thinking")
+        XCTAssertEqual(light(.qwen, "qwen4-plus"), "enable_thinking")
+        XCTAssertEqual(light(.anthropic, "claude-haiku"), "")
+        XCTAssertEqual(light(.deepSeek, "deepseek-flash", body: ["thinking": ["type": "enabled"]]), "", "The user's own choice wins")
+        for model in ["gpt-5.1", "gpt-6.3-astra", "gpt-10", "o3-mini", "o4"] { XCTAssertTrue(OpenAIClient.isOpenAIReasoningModel(model), model) }
+        for model in ["gpt-4.1", "gpt-oss-120b", "opus", "olmo-3"] { XCTAssertFalse(OpenAIClient.isOpenAIReasoningModel(model), model) }
+    }
+
     func testAGeminiModelThatRejectsTheReasoningFieldIsAskedAgainWithoutIt() async throws {
         let region = block()
         let attempts = Counter()

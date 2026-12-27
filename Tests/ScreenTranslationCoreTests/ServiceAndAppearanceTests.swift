@@ -66,12 +66,28 @@ final class ServiceAndAppearanceTests: XCTestCase {
 
     func testPresetsEndWithCustomFallbackAndUseCompatibleHTTPSPaths() throws {
         XCTAssertEqual(AIProviderPreset.allCases.last, .other)
-        XCTAssertFalse(AIProviderPreset.deepSeek.supportsVision)
+        XCTAssertEqual(Set(AIProviderPreset.allCases.map(\.name)).count, AIProviderPreset.allCases.count)
         for preset in AIProviderPreset.allCases {
-            XCTAssertEqual(try AIServiceConfiguration(baseURL: preset.baseURL, model: "m").endpoint().scheme, "https")
-            XCTAssertTrue(try AIServiceConfiguration(baseURL: preset.baseURL, model: "m").endpoint().path.hasSuffix("/chat/completions"))
+            for url in [preset.baseURL, preset.internationalURL].compactMap({ $0 }) {
+                let endpoint = try AIServiceConfiguration(baseURL: url, model: "m").endpoint()
+                XCTAssertEqual(endpoint.scheme, "https")
+                XCTAssertTrue(endpoint.path.hasSuffix("/chat/completions"))
+            }
         }
         XCTAssertEqual(AIProviderPreset.gemini.baseURL, "https://generativelanguage.googleapis.com/v1beta/openai")
+        // Someone searching in Latin letters finds a vendor named in Chinese.
+        XCTAssertTrue(AIProviderPreset.volcengine.matches("doubao", localizedName: ""))
+        XCTAssertEqual(AIProviderPreset.zhipu.defaultCurrency(baseURL: "https://api.z.ai/api/paas/v4"), "USD")
+        XCTAssertEqual(AIProviderPreset.zhipu.defaultCurrency(baseURL: AIProviderPreset.zhipu.baseURL), "CNY")
+    }
+
+    func testAServiceFromANewerVersionKeepsTheSavedListReadable() throws {
+        var catalog = AIServiceCatalog()
+        try catalog.upsert(service("A"))
+        let text = String(decoding: try JSONEncoder().encode(catalog), as: UTF8.self).replacingOccurrences(of: #""preset":"other""#, with: #""preset":"notInventedYet""#)
+        let restored = try JSONDecoder().decode(AIServiceCatalog.self, from: Data(text.utf8))
+        XCTAssertEqual(restored.services.map(\.preset), [.other])
+        XCTAssertEqual(restored.services.first?.configuration, catalog.services.first?.configuration)
     }
 
     func testCredentialAccountsAndConsentIdentitiesAreServiceSpecific() {

@@ -252,6 +252,11 @@ final class AppSettings: ObservableObject {
     @Published var aiAssistEnabled: Bool {
         didSet { persist(aiAssistEnabled, forKey: "aiAssistEnabled") }
     }
+    /// Apple Translation with Apple Intelligence: more fluent, slower. The
+    /// system uses the standard models where it is not available.
+    @Published var appleIntelligenceTranslation: Bool {
+        didSet { persist(appleIntelligenceTranslation, forKey: "appleIntelligenceTranslation") }
+    }
     /// With assistance on: ask before the screenshot is sent.
     @Published var aiAssistAsks: Bool {
         didSet { persist(aiAssistAsks, forKey: "aiAssistAsks") }
@@ -307,6 +312,7 @@ final class AppSettings: ObservableObject {
         translationEngine = TranslationEngine(rawValue: defaults.string(forKey: "translationEngine") ?? "") ?? .apple
         aiAssistEnabled = defaults.bool(forKey: "aiAssistEnabled")
         aiAssistAsks = defaults.bool(forKey: "aiAssistAsks")
+        appleIntelligenceTranslation = defaults.bool(forKey: "appleIntelligenceTranslation")
         let textScale = defaults.double(forKey: "overlayTextScale")
         overlayTextScale = textScale == 0 ? 1 : min(1.8, max(0.8, textScale))
         showsUnchangedText = defaults.bool(forKey: "showsUnchangedText")
@@ -339,7 +345,7 @@ final class AppSettings: ObservableObject {
         savesHistory = saved.savesHistory; ocrEngine = saved.ocrEngine; translationEngine = saved.translationEngine
         showsUnchangedText = saved.showsUnchangedText
         showsTextDetailsOnTap = saved.showsTextDetailsOnTap
-        aiAssistEnabled = saved.aiAssistEnabled; aiAssistAsks = saved.aiAssistAsks; usageLedger = saved.usageLedger
+        aiAssistEnabled = saved.aiAssistEnabled; aiAssistAsks = saved.aiAssistAsks; appleIntelligenceTranslation = saved.appleIntelligenceTranslation; usageLedger = saved.usageLedger
         overlayTextScale = saved.overlayTextScale; defaultResultMode = saved.defaultResultMode
         interfaceLanguage = saved.interfaceLanguage; serviceCatalog = saved.serviceCatalog; serviceMigrationError = saved.serviceMigrationError
     }
@@ -391,13 +397,31 @@ final class AppSettings: ObservableObject {
         return usageLedger.entry(for: service.id).monthCost >= limit
     }
 
-    /// Ask the provider for the model's current price, at most hourly. Only
-    /// providers that publish prices answer; a discount or change is picked
-    /// up here and applies to tokens used from then on.
-    func refreshPrice(forService id: UUID, force: Bool = false) async {
-        guard let service = serviceCatalog.services.first(where: { $0.id == id }) else { return }
+    /// Put the public list's current prices on every service whose price is
+    /// kept automatically. They apply to tokens used from then on.
+    func applyPrices(from catalog: AIModelCatalog) {
+        var updated = serviceCatalog
+        for var service in serviceCatalog.services where service.usesAutomaticPrice && service.preset != .openRouter {
+            guard let price = catalog.price(for: service) else { continue }
+            // Another device's rate of the day differs a little; writing every
+            // such difference would make synced devices overwrite each other.
+            func close(_ a: Double, _ b: Double) -> Bool { abs(a - b) <= max(a, b) * 0.01 }
+            if let current = service.price, close(current.input, price.input), close(current.output, price.output) { continue }
+            service.inputPrice = price.input; service.outputPrice = price.output; service.automaticPrice = true
+            guard (try? updated.upsert(service)) != nil else { continue }
+        }
+        guard updated != serviceCatalog, let data = try? JSONEncoder().encode(updated) else { return }
+        persist(data, forKey: "ai.services.v1")
+        serviceCatalog = updated
+    }
+
+    /// Ask a provider that publishes prices itself (OpenRouter and gateways
+    /// the public list does not know) for the current one, at most hourly.
+    func refreshPrice(forService id: UUID) async {
+        guard let service = serviceCatalog.services.first(where: { $0.id == id }), service.usesAutomaticPrice,
+              service.preset == .openRouter || AIModelCatalog.providerKey(for: service.configuration) == nil else { return }
         let stamp = "ai.price.checked." + id.uuidString
-        guard force || Date().timeIntervalSince1970 - defaults.double(forKey: stamp) > 3600 else { return }
+        guard Date().timeIntervalSince1970 - defaults.double(forKey: stamp) > 3600 else { return }
         defaults.set(Date().timeIntervalSince1970, forKey: stamp)
         guard let key = try? readAPIKey(forService: id),
               let price = await OpenAIClient().price(configuration: service.configuration, apiKey: key),

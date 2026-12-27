@@ -59,6 +59,12 @@ struct ContentView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 settings.resumeSettingsSync()
+                if settings.serviceCatalog.services.contains(where: \.usesAutomaticPrice) {
+                    Task {
+                        await ModelCatalogStore.shared.refresh()
+                        settings.applyPrices(from: ModelCatalogStore.shared.catalog)
+                    }
+                }
                 appState.history.load()
                 loadPendingShortcutImage()
             }

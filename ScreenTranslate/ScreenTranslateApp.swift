@@ -27,6 +27,17 @@ struct ScreenTranslateApp: App {
             // Isolate UI-test defaults from a previous shared-Keychain snapshot.
             try? KeychainStore().save("", for: .sharedPreferences)
             preferences.removeObject(forKey: "preferences.bridge.bootstrapped")
+            preferences.removeObject(forKey: "ai.services.v1")
+            if ProcessInfo.processInfo.arguments.contains("--ui-test-services") {
+                var catalog = AIServiceCatalog()
+                let services = ["Alpha", "Bravo", "Charlie"].map {
+                    SavedAIService(name: $0, configuration: .init(baseURL: "https://example.invalid/v1", model: $0.lowercased()))
+                }
+                for service in services { try? catalog.upsert(service) }
+                try? catalog.setChain(services.map(\.id), for: .translation)
+                preferences.set(try? JSONEncoder().encode(catalog), forKey: "ai.services.v1")
+                preferences.set("ai", forKey: "translationEngine")
+            }
             preferences.synchronize()
             UserDefaults.standard.set(true, forKey: "hasCompletedOnboarding")
         }
