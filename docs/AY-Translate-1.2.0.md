@@ -34,4 +34,4 @@ Apple 的私有云模型需要 Apple 单独批准的权限，没有使用。
 
 ## 构建
 
-Xcode 27.3 / iOS 27.3 SDK，最低系统 26.5。任务分工见 [开发与验证](开发与验证.md)。
+Xcode 27.3 / iOS 27.3 SDK，最低系统 26.5。识图改用 `setComputeDevice` 指定 CPU，不再用已弃用的 `usesCPUOnly`。任务分工见 [开发与验证](开发与验证.md)。
