@@ -106,11 +106,16 @@ jobs:
           xcodebuild -showsdks
           swift --version
 
+      # The hosted Xcode 27 machine has no Neural Engine, and the system's
+      # accurate text model cannot be compiled there (e5rtError 11, for any
+      # app). The tests that read real pictures run in "Every test on iOS 26",
+      # which a release needs just as much as this job.
       - name: Test shared production core
         shell: bash
         run: |
           set -euo pipefail
-          swift test --jobs 3 2>&1 | tee "$RUNNER_TEMP/core-tests.log"
+          swift test --jobs 3 --skip VisionCoreTests --skip MangaLetteringBenchmarkTests --skip VisionScreenshotBenchmarkTests \
+            2>&1 | tee "$RUNNER_TEMP/core-tests.log"
 
       - name: Upload OCR timing and core regression evidence
         if: always()
@@ -475,33 +480,48 @@ jobs:
 
   minimum:
     if: inputs.inspect_run_id == ''
-    name: Build and test on iOS 26 with Xcode 26
+    name: Every test on iOS 26 with Xcode 26
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 75
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
-      - name: Test on the oldest supported system
+      - name: Test the whole core, reading real pictures with Vision
         shell: bash
         run: |
           set -euo pipefail
           xcodebuild -version
+          swift test --jobs 3 2>&1 | tee "$RUNNER_TEMP/minimum-core.log"
+      - name: Test the app, Share extension and interface on the oldest supported system
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
           xcrun simctl list devices available --json > "$RUNNER_TEMP/simulators.json"
           DESTINATION="$(python3 .github/scripts/simulator-destination.py < "$RUNNER_TEMP/simulators.json")"
           xcrun simctl bootstatus "${DESTINATION##*id=}" -b
           xcodebuild test -project "$PROJECT" -scheme "$SCHEME" \
             -configuration Debug -destination "$DESTINATION" -parallel-testing-enabled NO -jobs 3 \
             -derivedDataPath "$RUNNER_TEMP/MinimumDerivedData" -resultBundlePath "$RUNNER_TEMP/MinimumResults.xcresult" \
-            -only-testing:ScreenTranslateTests \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 300 \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 600 \
             CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM="" \
             2>&1 | tee "$RUNNER_TEMP/minimum-tests.log"
+      - name: Export screenshots
+        if: always()
+        shell: bash
+        run: |
+          if [[ -d "$RUNNER_TEMP/MinimumResults.xcresult" ]]; then
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/MinimumResults.xcresult" --output-path "$RUNNER_TEMP/minimum-screenshots" || true
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: minimum-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/minimum-tests.log
+          path: |
+            ${{ runner.temp }}/minimum-core.log
+            ${{ runner.temp }}/minimum-tests.log
+            ${{ runner.temp }}/minimum-screenshots
           if-no-files-found: warn
           retention-days: 14
 
