@@ -27,6 +27,8 @@ AY Translate 由 AtlanYuey 于 2026 年基于 [Translate Screen](https://github.
 - `ScreenTranslate/Assets.xcassets/Contents.json`
 - `ScreenTranslate/CloudSettingsSync.swift`
 - `ScreenTranslate/ContentView.swift`
+- `ScreenTranslate/Core/AIModelCatalog.swift`
+- `ScreenTranslate/Core/AIProviderPreset.swift`
 - `ScreenTranslate/Core/AIRequestOptions.swift`
 - `ScreenTranslate/Core/AIServiceCatalog.swift`
 - `ScreenTranslate/Core/AIUsage.swift`
@@ -57,6 +59,7 @@ AY Translate 由 AtlanYuey 于 2026 年基于 [Translate Screen](https://github.
 - `ScreenTranslate/Core/VerticalTextLayout.swift`
 - `ScreenTranslate/Core/VisionTextRecognizer.swift`
 - `ScreenTranslate/HistoryView.swift`
+- `ScreenTranslate/ModelCatalogStore.swift`
 - `ScreenTranslate/ImageRecognitionProbe.swift`
 - `ScreenTranslate/Info.plist`
 - `ScreenTranslate/KeychainStore.swift`
