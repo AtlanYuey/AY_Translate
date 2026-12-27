@@ -59,8 +59,10 @@ nonisolated struct OpenAIClient: Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         if !key.isEmpty { request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization") }
-        if request.url?.host?.lowercased() == "api.anthropic.com" {
-            // Only chat is OpenAI-compatible there; the list wants its own headers.
+        if let url = request.url, url.host?.lowercased() == "api.anthropic.com" {
+            // Only chat is OpenAI-compatible there: the list wants its own
+            // headers, and gives 20 models unless asked for more.
+            request.url = url.appending(queryItems: [URLQueryItem(name: "limit", value: "1000")])
             request.setValue(nil, forHTTPHeaderField: "Authorization")
             request.setValue(key, forHTTPHeaderField: "x-api-key")
             request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
@@ -77,8 +79,10 @@ nonisolated struct OpenAIClient: Sendable {
         guard data.count <= 8_000_000 else { throw AIServiceError.responseTooLarge }
         struct Model: Decodable { var id: String?; var name: String? }
         struct List: Decodable { var data: [Model]?; var models: [Model]? }
-        guard let result = try? JSONDecoder().decode(List.self, from: data),
-              let entries = result.data ?? result.models, entries.count <= 10_000 else { throw AIServiceError.invalidResponse }
+        // Most answer {"data": […]}; Together AI answers with the array itself.
+        let list = try? JSONDecoder().decode(List.self, from: data)
+        guard let entries = list?.data ?? list?.models ?? (try? JSONDecoder().decode([Model].self, from: data)),
+              entries.count <= 10_000 else { throw AIServiceError.invalidResponse }
         let names = Set(entries.compactMap { $0.id ?? $0.name }.map(configuration.normalizedModelID).filter { !$0.isEmpty && $0.count <= 256 }).sorted()
         guard !names.isEmpty else { throw AIServiceError.invalidResponse }
         return names

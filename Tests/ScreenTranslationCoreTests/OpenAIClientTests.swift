@@ -327,6 +327,20 @@ final class OpenAIClientTests: XCTestCase {
         XCTAssertEqual(result, ["model-a", "model-b"])
     }
 
+    func testModelListsOfClaudeAndTogetherAreReadInTheirOwnForm() async throws {
+        let claude = client { request in
+            XCTAssertEqual(request.url?.absoluteString, "https://api.anthropic.com/v1/models?limit=1000")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "x-api-key"), "fixture-key")
+            XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+            return (200, Data(#"{"data":[{"type":"model","id":"claude-x","display_name":"X"}],"has_more":false}"#.utf8))
+        }
+        let first = try await claude.models(configuration: .init(baseURL: AIProviderPreset.anthropic.baseURL, model: ""), apiKey: "fixture-key")
+        XCTAssertEqual(first, ["claude-x"])
+        let together = client { _ in (200, Data(#"[{"id":"vendor/m","type":"chat"}]"#.utf8)) }
+        let second = try await together.models(configuration: .init(baseURL: AIProviderPreset.together.baseURL, model: ""), apiKey: "k")
+        XCTAssertEqual(second, ["vendor/m"])
+    }
+
     func testModelDiscoverySanitizesAuthenticationErrors() async {
         let service = client { _ in (401, Data("do not display provider body".utf8)) }
         do { _ = try await service.models(configuration: configuration, apiKey: "fixture-key"); XCTFail("Expected authentication failure") }
