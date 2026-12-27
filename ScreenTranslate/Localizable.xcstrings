@@ -2631,13 +2631,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "苹果翻译 · 免费"
+            "value": "Apple 翻译 · 免费"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "蘋果翻譯 · 免費"
+            "value": "Apple 翻譯 · 免費"
           }
         },
         "ja": {
@@ -7328,13 +7328,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "默认使用 Apple Vision 与苹果翻译，无需 API Key。系统可能需要首次下载语言模型。App 没有自有截图上传服务器、统计追踪、账号或广告。"
+            "value": "默认使用 Apple Vision 与 Apple 翻译，无需 API Key。系统可能需要首次下载语言模型。App 没有自有截图上传服务器、统计追踪、账号或广告。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "預設使用 Apple Vision 與蘋果翻譯，無需 API Key。系統可能需要首次下載語言模型。App 沒有自有截圖上傳伺服器、統計追蹤、賬號或廣告。"
+            "value": "預設使用 Apple Vision 與 Apple 翻譯，無需 API Key。系統可能需要首次下載語言模型。App 沒有自有截圖上傳伺服器、統計追蹤、賬號或廣告。"
           }
         },
         "ja": {
@@ -8637,13 +8637,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "使用免费苹果引擎"
+            "value": "使用免费的 Apple 引擎"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "使用免費蘋果引擎"
+            "value": "使用免費的 Apple 引擎"
           }
         },
         "ja": {
@@ -11640,13 +11640,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "AI 服务未返回所需的 JSON，可更换模型或使用苹果引擎。"
+            "value": "AI 服务未返回所需的 JSON，可更换模型或使用 Apple 引擎。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "AI 服務未返回所需的 JSON，可更換模型或使用蘋果引擎。"
+            "value": "AI 服務未返回所需的 JSON，可更換模型或使用 Apple 引擎。"
           }
         },
         "ja": {
@@ -11871,13 +11871,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "截图文字超出本次 AI 请求上限，请改用苹果引擎或缩小截图。"
+            "value": "截图文字超出本次 AI 请求上限，请改用 Apple 引擎或缩小截图。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "截圖文字超出本次 AI 請求上限，請改用蘋果引擎或縮小截圖。"
+            "value": "截圖文字超出本次 AI 請求上限，請改用 Apple 引擎或縮小截圖。"
           }
         },
         "ja": {
@@ -12179,13 +12179,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "AI 服务已达到频率或额度限制，请稍后再试，或使用免费苹果引擎。"
+            "value": "AI 服务已达到频率或额度限制，请稍后再试，或使用免费的 Apple 引擎。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "AI 服務已達到頻率或額度限制，請稍後再試，或使用免費蘋果引擎。"
+            "value": "AI 服務已達到頻率或額度限制，請稍後再試，或使用免費的 Apple 引擎。"
           }
         },
         "ja": {
@@ -12256,13 +12256,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "AI 服务返回 HTTP %d，请重试或使用苹果引擎。"
+            "value": "AI 服务返回 HTTP %d，请重试或使用 Apple 引擎。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "AI 服務返回 HTTP %d，請重試或使用蘋果引擎。"
+            "value": "AI 服務返回 HTTP %d，請重試或使用 Apple 引擎。"
           }
         },
         "ja": {
@@ -14167,13 +14167,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "苹果翻译不支持这组语言，请在“更多”中选择 AI 翻译服务，或更改源语言与目标语言。"
+            "value": "Apple 翻译不支持这组语言，请在“更多”中选择 AI 翻译服务，或更改源语言与目标语言。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "蘋果翻譯不支援這組語言，請在“更多”中選擇 AI 翻譯服務，或更改源語言與目標語言。"
+            "value": "Apple 翻譯不支援這組語言，請在“更多”中選擇 AI 翻譯服務，或更改源語言與目標語言。"
           }
         },
         "ja": {
