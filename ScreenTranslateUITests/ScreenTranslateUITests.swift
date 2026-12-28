@@ -202,7 +202,12 @@ final class ScreenTranslateUITests: XCTestCase {
             defer { hinge.angle = 0 }
             var areas: [String: CGFloat] = [:]
             for (pose, angle) in [("closed", 0), ("open", CGFloat.pi), ("half open", CGFloat.pi / 2)] {
+                // Turning and unfolding in the same instant can leave the
+                // system's own animation unfinished, covering the app.
+                XCUIDevice.shared.orientation = .portrait
+                _ = settledWindow(of: app)
                 hinge.angle = angle
+                _ = settledWindow(of: app)
                 for orientation in orientations {
                     XCUIDevice.shared.orientation = orientation
                     let size = settledWindow(of: app).size
