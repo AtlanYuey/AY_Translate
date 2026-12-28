@@ -1014,6 +1014,8 @@ final class InterfaceAndServiceTests: XCTestCase {
         XCTAssertEqual(state.document?.blocks.count, fixture.blocks.count)
         try settings.removeService(provider.id)
         await attach(TranslationResultView().environmentObject(state).environmentObject(settings).environmentObject(state.history), name: "中文-全屏结果-无导航栏与底栏")
+        let original = XCTAttachment(image: fixture.image)
+        original.name = "中文-译图-原图"; original.lifetime = .keepAlways; add(original)
         for (rounded, name) in [(false, "黑体"), (true, "圆体")] {
             settings.overlayFont = .atlanYuey(rounded: rounded)
             let document = try XCTUnwrap(state.document)
@@ -1024,8 +1026,8 @@ final class InterfaceAndServiceTests: XCTestCase {
         settings.overlayFont = .system
         await attach(NavigationStack { SettingsView() }.environmentObject(settings).environmentObject(state.history).environment(\.locale, settings.interfaceLocale), name: "中文-设置")
         await attach(NavigationStack { SettingsView() }.environmentObject(settings).environmentObject(state.history).environment(\.locale, settings.interfaceLocale).preferredColorScheme(.dark), name: "中文-深色设置")
-        let a = SavedAIService(name: "DeepSeek 日常翻译", preset: .deepSeek, configuration: .init(baseURL: AIProviderPreset.deepSeek.baseURL, model: "deepseek-chat"))
-        let b = SavedAIService(name: "Gemini 图像识别", preset: .gemini, configuration: .init(baseURL: AIProviderPreset.gemini.baseURL, model: "gemini-2.5-flash"))
+        let a = SavedAIService(name: "DeepSeek 日常翻译", preset: .deepSeek, configuration: .init(baseURL: AIProviderPreset.deepSeek.baseURL, model: "deepseek-v4-flash"))
+        let b = SavedAIService(name: "Gemini 图像识别", preset: .gemini, configuration: .init(baseURL: AIProviderPreset.gemini.baseURL, model: "gemini-3.8-flash"))
         try settings.saveService(a, keyReplacement: nil); try settings.saveService(b, keyReplacement: nil)
         for service in [a, b] { settings.grantConsent(for: .translation, service: service) }
         try settings.setChain([a.id, b.id], for: .translation)
@@ -1038,11 +1040,32 @@ final class InterfaceAndServiceTests: XCTestCase {
         await attach(NavigationStack { ServiceEditor(service: plan) }.environmentObject(settings).environment(\.locale, settings.interfaceLocale), name: "中文-ChatGPT-未登录")
         try await signIn(settings.chatGPT)
         await attach(NavigationStack { ServiceEditor(service: plan) }.environmentObject(settings).environment(\.locale, settings.interfaceLocale).preferredColorScheme(.dark), name: "中文-ChatGPT-已登录")
-        for language in [InterfaceLanguage.spanish, .japanese, .korean] {
-            settings.interfaceLanguage = language
-            await attach(NavigationStack { SettingsView() }.environmentObject(settings).environmentObject(state.history).environment(\.locale, settings.interfaceLocale), name: language.name + "-设置")
-        }
         state.closeResult()
+        // The pictures of the READMEs, in each README's language.
+        let onboarded = UserDefaults.standard.object(forKey: "hasCompletedOnboarding")
+        UserDefaults.standard.set(true, forKey: "hasCompletedOnboarding")
+        defer { UserDefaults.standard.set(onboarded, forKey: "hasCompletedOnboarding") }
+        for service in [a, b] {
+            var plain = service
+            plain.name = service.preset.name
+            try settings.saveService(plain, keyReplacement: nil)
+        }
+        settings.source = .automatic
+        settings.overlayFont = .atlanYuey(rounded: true)
+        for (language, target) in [(InterfaceLanguage.simplifiedChinese, AppLanguage.chinese), (.english, .english), (.spanish, .spanish), (.japanese, .japanese), (.korean, .korean)] {
+            settings.interfaceLanguage = language; settings.target = target
+            func picture(_ content: some View, _ name: String) async {
+                await attach(content.environmentObject(settings).environmentObject(state).environmentObject(state.history)
+                    .environment(\.locale, settings.interfaceLocale), name: "README-\(language.rawValue)-\(name)")
+            }
+            try settings.setChain([], for: .translation)
+            await picture(ContentView(), "home")
+            await picture(NavigationStack { OverlayFontView() }, "font")
+            await picture(NavigationStack { ServicePresetPicker() }, "providers")
+            try settings.setChain([a.id, b.id], for: .translation)
+            await picture(NavigationStack { EngineSelectionView(profile: .translation) }, "order")
+        }
+        settings.overlayFont = .system
     }
 
     private func snapshotFixture() -> (image: UIImage, blocks: [RecognizedBlock], translations: [UUID: String]) {
