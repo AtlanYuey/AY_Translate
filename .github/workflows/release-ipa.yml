@@ -402,7 +402,7 @@ jobs:
           retention-days: 14
 
   vision:
-    if: inputs.inspect_run_id == '' && !inputs.only_layout && !inputs.only_reading
+    if: inputs.inspect_run_id == '' && !inputs.only_layout
     name: Verify native Vision on Intel
     runs-on: macos-26-intel
     timeout-minutes: 15
@@ -416,6 +416,9 @@ jobs:
           set -euo pipefail
           xcodebuild -version
           swift test --jobs 3 --filter VisionCoreTests 2>&1 | tee "$RUNNER_TEMP/vision-core-tests.log"
+      - name: Show why the test process crashed
+        if: failure()
+        run: python3 .github/scripts/print-crash-report.py
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -562,6 +565,9 @@ jobs:
           PY
           export READING_PAGES="$RUNNER_TEMP/pages" READING_OUTPUT="$RUNNER_TEMP/readings-${{ matrix.part }}.json"
           swift test -c release -Xswiftc -enable-testing --jobs 3 --filter RealPageBenchmarkTests
+      - name: Show why the test process crashed
+        if: failure()
+        run: python3 .github/scripts/print-crash-report.py
       - uses: actions/upload-artifact@v7
         with:
           name: readings-${{ matrix.part }}-${{ github.run_id }}
