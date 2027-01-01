@@ -2,7 +2,7 @@
 import Combine
 import Foundation
 import SwiftUI
-import Translation
+@preconcurrency import Translation
 import UIKit
 import NaturalLanguage
 import os
