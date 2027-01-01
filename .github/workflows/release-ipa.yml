@@ -20,6 +20,10 @@ on:
         description: "Only check the iPad and iPhone Duo layouts"
         type: boolean
         default: false
+      only_reading:
+        description: "Only measure the text readers on the OpenMantra comic pages"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -87,7 +91,7 @@ jobs:
           retention-days: 7
 
   build:
-    if: inputs.inspect_run_id == '' && !inputs.only_layout
+    if: inputs.inspect_run_id == '' && !inputs.only_layout && !inputs.only_reading
     name: Test and build unsigned IPA
     runs-on: ${{ inputs.runner || 'xcode-27' }}
     timeout-minutes: 60
@@ -398,7 +402,7 @@ jobs:
           retention-days: 14
 
   vision:
-    if: inputs.inspect_run_id == '' && !inputs.only_layout
+    if: inputs.inspect_run_id == '' && !inputs.only_layout && !inputs.only_reading
     name: Verify native Vision on Intel
     runs-on: macos-26-intel
     timeout-minutes: 15
@@ -423,7 +427,7 @@ jobs:
           retention-days: 14
 
   ipad:
-    if: inputs.inspect_run_id == ''
+    if: inputs.inspect_run_id == '' && !inputs.only_reading
     name: Check ${{ matrix.device }} portrait and landscape
     runs-on: ${{ inputs.runner || 'xcode-27' }}
     timeout-minutes: 35
@@ -485,7 +489,7 @@ jobs:
           retention-days: 14
 
   minimum:
-    if: inputs.inspect_run_id == '' && !inputs.only_layout
+    if: inputs.inspect_run_id == '' && !inputs.only_layout && !inputs.only_reading
     name: Every test on iOS 26 with Xcode 26
     runs-on: macos-26
     timeout-minutes: 75
@@ -528,6 +532,40 @@ jobs:
             ${{ runner.temp }}/minimum-tests.log
             ${{ runner.temp }}/minimum-screenshots
           if-no-files-found: warn
+          retention-days: 14
+
+  # Real pages with human transcripts (CC BY-NC, for evaluation only). They are
+  # downloaded here and never become part of the repository or its artifacts.
+  reading:
+    if: inputs.only_reading
+    name: Measure the readers on real comic pages
+    runs-on: macos-26
+    timeout-minutes: 40
+    strategy:
+      matrix:
+        part: [0, 1, 2]
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v7
+      - name: Read every twelfth page
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -sSfL https://codeload.github.com/mantra-inc/open-mantra-dataset/tar.gz/refs/heads/main | tar xz -C "$RUNNER_TEMP"
+          python3 - "$RUNNER_TEMP" ${{ matrix.part }} <<'PY'
+          import json, pathlib, shutil, sys
+          root = pathlib.Path(sys.argv[1]); source = root / "open-mantra-dataset-main"; pages = root / "pages"; pages.mkdir()
+          listed = [(b["book_title"], p) for b in json.loads((source / "annotation.json").read_text()) for p in b["pages"] if p["text"]]
+          for title, page in listed[int(sys.argv[2]) * 4::12]:
+              shutil.copy(source / page["image_paths"]["ja"], pages / f"{title}_{page['page_index']:03d}.jpg")
+          PY
+          export READING_PAGES="$RUNNER_TEMP/pages" READING_OUTPUT="$RUNNER_TEMP/readings-${{ matrix.part }}.json"
+          swift test -c release -Xswiftc -enable-testing --jobs 3 --filter RealPageBenchmarkTests
+      - uses: actions/upload-artifact@v7
+        with:
+          name: readings-${{ matrix.part }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/readings-${{ matrix.part }}.json
           retention-days: 14
 
   release:
