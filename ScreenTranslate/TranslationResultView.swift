@@ -21,18 +21,24 @@ struct TranslationResultView: View {
     @State private var isClosing = false
     @State private var showsRecovery = false
     @State private var settingsAfterRecovery = false
-    /// Which regions of which page need their background and colours. They are
-    /// prepared as soon as the text is known, while a translation is still on
-    /// its way; what the finished result adds is prepared at the end.
-    private struct RenderingID: Hashable { let document: UUID; let regions: [UUID]; let finished: Bool }
-    private var renderingID: RenderingID? {
+    /// Regions of this page whose colours and background are ready.
+    @State private var prepared = PreparedRegions()
+    private struct PreparedRegions { var document: UUID?; var ids: Set<UUID> = [] }
+    private struct Portion: Hashable { let document: UUID; let regions: [UUID] }
+    /// The regions to prepare next. While a translation is on its way any
+    /// region may turn out to need it; afterwards only those that are drawn.
+    private var nextPortion: Portion? {
         guard [.translating, .ready].contains(appState.phase), let document = appState.document else { return nil }
-        return RenderingID(document: document.id, regions: document.blocks.map(\.id), finished: appState.phase == .ready)
+        let finished = appState.phase == .ready, known = prepared.document == document.id ? prepared.ids : []
+        let missing = document.blocks.filter {
+            (finished ? $0.shouldOverlay(showUnchanged: settings.showsUnchangedText) : $0.placement == .overlay) && !known.contains($0.id)
+        }
+        guard !missing.isEmpty else { return nil }
+        return Portion(document: document.id, regions: missing.prefix(ProcessingMemory.isExtension ? 2 : 6).map(\.id))
     }
-    @State private var preparedDocumentID: RenderingID?
 
     private var showsImage: Bool { appState.displayedDocument != nil && (mode != .text || appState.document == nil) }
-    private var preparingImage: Bool { appState.phase == .ready && appState.document != nil && preparedDocumentID != renderingID }
+    private var preparingImage: Bool { appState.phase == .ready && nextPortion != nil }
     private var processing: Bool { appState.isProcessing || preparingImage }
     private var usesRootDismissGesture: Bool { !processing && !showsImage && mode != .text && imageZoom <= 1.01 }
 
@@ -122,29 +128,28 @@ struct TranslationResultView: View {
         .onChange(of: appState.document?.id, initial: true) { _, _ in
             palette = [:]
             restorations = [:]
-            preparedDocumentID = nil
+            prepared = PreparedRegions()
             imageZoom = 1
             guard appState.document != nil else { return }
             mode = settings.defaultResultMode
         }
-        .task(id: renderingID) {
+        .task(id: nextPortion) {
             // Vision/model decoding and inpainting must not allocate their
             // largest buffers at the same time inside the Share extension:
             // both wait until recognition has finished.
-            guard let preparation = renderingID, let document = appState.document else { return }
-            if preparation.finished { appState.beginRendering(id: document.id) }
-            let prepared = Set(palette.keys)
-            if document.blocks.contains(where: { $0.placement == .overlay && !prepared.contains($0.id) }) {
-                async let colors = ScreenshotRendering.paletteAsync(for: document)
-                async let patches = ScreenshotRendering.restorationsAsync(for: document, known: restorations, prepared: prepared)
-                let (sampled, restored) = await (colors, patches)
-                guard !Task.isCancelled, appState.document?.id == document.id else { return }
-                restorations = restored
-                palette = sampled
-            }
-            guard preparation.finished else { return }
-            preparedDocumentID = preparation
-            appState.finishRendering(id: document.id)
+            guard let portion = nextPortion, let document = appState.document else { return }
+            async let patches = ScreenshotRendering.restorationsAsync(for: document, regions: Set(portion.regions))
+            let sampled = portion.regions.allSatisfy { palette[$0] != nil } ? palette : await ScreenshotRendering.paletteAsync(for: document)
+            let restored = await patches
+            guard !Task.isCancelled, appState.document?.id == document.id else { return }
+            palette = sampled
+            restorations = ScreenshotRendering.retaining(restorations, and: restored)
+            if prepared.document != document.id { prepared = PreparedRegions(document: document.id) }
+            prepared.ids.formUnion(portion.regions)
+        }
+        .onChange(of: preparingImage, initial: true) { _, preparing in
+            guard appState.phase == .ready, let id = appState.document?.id else { return }
+            if preparing { appState.beginRendering(id: id) } else { appState.finishRendering(id: id) }
         }
     }
 
@@ -203,7 +208,7 @@ struct TranslationResultView: View {
                 if mode == .text && appState.document != nil {
                     FullTextContent(document: document).contentMargins(.bottom, 90)
                 } else {
-                    ZoomableScreenshot(document: document, showsOriginal: mode == .original, onlyPrepared: processing, appearance: settings.appearance,
+                    ZoomableScreenshot(document: document, showsOriginal: mode == .original, prepared: processing ? prepared.ids : nil, appearance: settings.appearance,
                                        textScale: settings.overlayTextScale, fontRevision: settings.overlayFontRevision, showUnchanged: settings.showsUnchangedText, allowsTextDetails: settings.showsTextDetailsOnTap, palette: palette, restorations: restorations, resetZoom: resetZoom,
                                        zoomChanged: { imageZoom = $0 }, allowsDismiss: !processing, dismissAction: { if !processing { close() } }) { selectedBlock = $0 }
                         .id(document.id)
@@ -361,8 +366,8 @@ private struct ProcessingView: View {
 private struct ZoomableScreenshot: View {
     let document: TranslationDocument
     let showsOriginal: Bool
-    /// The translation is still being made: show the regions that are ready.
-    let onlyPrepared: Bool
+    /// Set while the page is still being made: show only these regions.
+    let prepared: Set<UUID>?
     let appearance: TranslationAppearance
     let textScale: Double
     /// Not read here: a new value means the shared typeface has changed, and
@@ -382,7 +387,7 @@ private struct ZoomableScreenshot: View {
         GeometryReader { proxy in
             let fitted = ImageViewport.fittedSize(image: document.image.size, container: proxy.size)
             let layouts = ScreenshotRendering.textLayouts(for: document.blocks, canvasSize: fitted, textScale: textScale)
-            let overlays = document.blocks.filter { $0.shouldOverlay(showUnchanged: showUnchanged && !onlyPrepared) && (!onlyPrepared || palette[$0.id] != nil) }
+            let overlays = document.blocks.filter { $0.shouldOverlay(showUnchanged: showUnchanged && prepared == nil) && prepared?.contains($0.id) != false }
             NativeZoomScroll(size: fitted, resetID: resetZoom, zoomChanged: zoomChanged, allowsDismiss: allowsDismiss, dismissAction: dismissAction) {
                 ZStack(alignment: .topLeading) {
                     Image(uiImage: document.image).resizable().frame(width: fitted.width, height: fitted.height)

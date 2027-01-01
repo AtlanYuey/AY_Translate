@@ -299,13 +299,23 @@ enum ScreenshotRendering {
         let rect: CGRect
     }
 
-    /// `known` are the patches made earlier for the same page: they are kept and
-    /// count towards the memory bound. Regions in `prepared` are not repeated.
-    static func restorationsAsync(for document: TranslationDocument, known: [UUID: RestoredRegion] = [:], prepared: Set<UUID> = []) async -> [UUID: RestoredRegion] {
-        guard let image = restorationImage(document.image) else { return known }
-        let all = document.blocks
-        let task = Task.detached(priority: .userInitiated) { restore(image, blocks: all, known: known, prepared: prepared) }
-        return await withTaskCancellationHandler(operation: { await task.value }, onCancel: { task.cancel() })
+    /// Clean backgrounds for these regions, or for every region that is drawn.
+    /// They are made side by side: the caller bounds how many it asks for.
+    static func restorationsAsync(for document: TranslationDocument, regions: Set<UUID>? = nil) async -> [UUID: RestoredRegion] {
+        guard let image = restorationImage(document.image) else { return [:] }
+        let blocks = document.blocks.filter { $0.placement == .overlay && (regions?.contains($0.id) ?? $0.shouldOverlay(showUnchanged: false)) }
+        return await restore(image, blocks: blocks, among: document.blocks)
+    }
+
+    /// Bound the accumulated patches too, not only each temporary crop.
+    static func retaining(_ known: [UUID: RestoredRegion], and new: [UUID: RestoredRegion]) -> [UUID: RestoredRegion] {
+        var result = known
+        var pixels = known.values.reduce(0) { $0 + $1.image.width * $1.image.height }
+        for (id, patch) in new where pixels + patch.image.width * patch.image.height <= 4_000_000 {
+            result[id] = patch
+            pixels += patch.image.width * patch.image.height
+        }
+        return result
     }
 
     private static func restorationImage(_ image: UIImage) -> CGImage? {
@@ -315,23 +325,20 @@ enum ScreenshotRendering {
         return try? ScreenshotInput.bounded(image).cgImage
     }
 
-    private nonisolated static func restore(_ image: CGImage, blocks: [RecognizedBlock], known: [UUID: RestoredRegion], prepared: Set<UUID>) -> [UUID: RestoredRegion] {
-        let regions = blocks.filter { $0.placement == .overlay }
-        var result = known
-        var retainedPixels = known.values.reduce(0) { $0 + $1.image.width * $1.image.height }
-        for block in regions where !prepared.contains(block.id) {
-            if Task.isCancelled { break }
-            let restored = autoreleasepool { restoreRegion(image, block: block, neighbors: regions.filter { $0.id != block.id }.map(\.boundingBox)) }
-            if let restored {
-                let pixels = restored.image.width * restored.image.height
-                // Bound accumulated patches too, not only each temporary crop.
-                if retainedPixels + pixels <= 4_000_000 {
-                    result[block.id] = restored
-                    retainedPixels += pixels
+    private nonisolated static func restore(_ image: CGImage, blocks: [RecognizedBlock], among all: [RecognizedBlock]) async -> [UUID: RestoredRegion] {
+        await withTaskGroup(of: (UUID, RestoredRegion?).self) { group in
+            for block in blocks {
+                let others = neighbors(of: block, among: all)
+                group.addTask(priority: .userInitiated) {
+                    (block.id, autoreleasepool { restoreRegion(image, block: block, neighbors: others) })
                 }
             }
+            return await group.reduce(into: [:]) { $0[$1.0] = $1.1 }
         }
-        return result
+    }
+
+    private nonisolated static func neighbors(of block: RecognizedBlock, among all: [RecognizedBlock]) -> [CGRect] {
+        all.filter { $0.placement == .overlay && $0.id != block.id }.map(\.boundingBox)
     }
 
     private nonisolated static func restoreRegion(_ image: CGImage, block: RecognizedBlock, neighbors: [CGRect]) -> RestoredRegion? {
@@ -407,9 +414,13 @@ enum ScreenshotRendering {
         // same pixel boundary so an opaque canvas cannot leave a black last row.
         let size = CGSize(width: ceil(naturalSize.width * format.scale) / format.scale,
                           height: ceil(naturalSize.height * format.scale) / format.scale)
-        let restorations = restorationImage(document.image).map {
-            restore($0, blocks: document.blocks, known: [:], prepared: [])
-        } ?? [:]
+        var restorations: [UUID: RestoredRegion] = [:]
+        if let image = restorationImage(document.image) {
+            for block in document.blocks where block.shouldOverlay(showUnchanged: showUnchanged) {
+                let restored = autoreleasepool { restoreRegion(image, block: block, neighbors: neighbors(of: block, among: document.blocks)) }
+                if let restored { restorations = retaining(restorations, and: [block.id: restored]) }
+            }
+        }
         let layouts = textLayouts(for: document.blocks, canvasSize: size, textScale: textScale)
         return UIGraphicsImageRenderer(size: size, format: format).image { renderer in
             document.image.draw(in: CGRect(origin: .zero, size: size))

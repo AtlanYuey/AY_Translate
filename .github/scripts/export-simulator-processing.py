@@ -23,7 +23,8 @@ for path in root.rglob("*.plist"):
                 if isinstance(checkpoints, list):
                     clean["checkpoints"] = [
                         {"point": sample["point"], **{key: sample[key] for key in ["footprintBytes", "availableBytes"]
-                          if isinstance(sample.get(key), int) and sample[key] >= 0}}
+                          if isinstance(sample.get(key), int) and sample[key] >= 0},
+                         **({"seconds": sample["seconds"]} if isinstance(sample.get("seconds"), (int, float)) else {})}
                         for sample in checkpoints[:20] if isinstance(sample, dict)
                         and isinstance(sample.get("point"), str) and re.fullmatch(r"[a-z0-9_]{1,64}", sample["point"])
                     ]
