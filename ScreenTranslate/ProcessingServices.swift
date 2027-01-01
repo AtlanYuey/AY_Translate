@@ -52,12 +52,19 @@ struct ProcessingServices {
                 // needs no pixels; unread bubble text needs the bubbles.
                 if OCRAssist.isNeeded(blocks: blocks, bubbles: [], imageSize: .zero) { return true }
                 guard let upright = try? ScreenshotInput.bounded(image).cgImage else { return false }
-                return await Task.detached(priority: .userInitiated) { () -> Bool in
+                let needed = await Task.detached(priority: .userInitiated) { () -> Bool in
                     guard let raster = VisionTextRecognizer.grayscaleImage(upright, maximum: 2048) else { return false }
                     let bubbles = BubbleDetector.bubbles(grayscale: raster.bytes, width: raster.width, height: raster.height)
                         .filter { !$0.isDialogue || !VisionTextRecognizer.isSkinToned(upright, region: $0.bounds) }
-                    return OCRAssist.isNeeded(blocks: blocks, bubbles: bubbles, imageSize: CGSize(width: upright.width, height: upright.height))
+                    let size = CGSize(width: upright.width, height: upright.height)
+                    guard OCRAssist.isNeeded(blocks: blocks, bubbles: bubbles, imageSize: size) else { return false }
+                    // Unread ink is mostly drawing: it has to look like
+                    // writing to the line finder too.
+                    guard let found = try? await TextLineReader.shared().find(in: upright) else { return true }
+                    return OCRAssist.isNeeded(blocks: blocks, bubbles: bubbles, imageSize: size, writing: found.writing(on: upright))
                 }.value
+                if ProcessingMemory.isExtension { await TextLineReader.release() }
+                return needed
             },
             aiTranslationMetered: { blocks, source, target, configuration, key, meter, arrived in
                 try await client.translate(blocks, source: prompt(source), target: prompt(target: target), configuration: configuration, apiKey: key, meter: meter, arrived: arrived)

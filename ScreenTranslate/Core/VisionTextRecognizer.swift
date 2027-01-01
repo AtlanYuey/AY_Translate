@@ -43,7 +43,12 @@ nonisolated enum VisionTextRecognizer {
                 }
                 lines = OCRReconciler.merge(try await reader.read(found, in: image, parallel: policy.prefersCPU ? 2 : 3))
                 await checkpoint?("lines_end")
-                if found.isVertical && isSure(lines) { return finished(lines, image: image, language: language) }
+                if found.isVertical && isSure(lines) {
+                    // A doubtful single character is speech inside a bubble
+                    // ("あ") and a piece of the drawing anywhere else.
+                    return finished(lines, image: image, language: language)
+                        .filter { $0.container != nil || $0.confidence >= 0.5 || !TextLineDecoding.isSingle($0.original) }
+                }
             } catch {
                 if Task.isCancelled { screen?.cancel(); _ = try? await screen?.value; throw CancellationError() }
                 await checkpoint?("lines_failed")

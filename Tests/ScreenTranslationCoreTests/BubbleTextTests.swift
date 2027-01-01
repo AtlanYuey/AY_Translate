@@ -53,6 +53,10 @@ final class BubbleTextTests: XCTestCase {
         let columns = BubbleText.missingColumns(in: bubble, blocks: [line], imageSize: size)
         XCTAssertEqual(columns.count, 1)
         XCTAssertEqual(columns[0].count, 4)
+        // Ink is a reason to ask for help only where there is writing.
+        let writing = columns[0].map(\.box).reduce(CGRect.null) { $0.union($1) }
+        XCTAssertTrue(OCRAssist.isNeeded(blocks: [line], bubbles: [bubble], imageSize: size, writing: [writing]))
+        XCTAssertFalse(OCRAssist.isNeeded(blocks: [line], bubbles: [bubble], imageSize: size, writing: []))
     }
 
     func testFuriganaBesideFullSizeCharactersIsNotTreatedAsMissingText() throws {

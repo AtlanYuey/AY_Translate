@@ -78,7 +78,12 @@ nonisolated final class TextLineReader: Sendable {
         fileprivate let lines: [(crop: CGRect, lettering: CGRect)]
         /// Most of the lettering runs from top to bottom.
         let isVertical: Bool
-        var isEmpty: Bool { lines.isEmpty }
+        /// The lettering in normalized page coordinates, origin at the
+        /// bottom left like every recognized block.
+        func writing(on image: CGImage) -> [CGRect] {
+            let w = CGFloat(image.width), h = CGFloat(image.height)
+            return lines.map { CGRect(x: $0.crop.minX / w, y: 1 - $0.crop.maxY / h, width: $0.crop.width / w, height: $0.crop.height / h) }
+        }
     }
 
     func find(in image: CGImage) async throws -> Findings {
@@ -150,9 +155,7 @@ nonisolated final class TextLineReader: Sendable {
         let line = TextLineDecoding.line(symbols: MLShapedArray<Int32>(converting: symbols).scalars.map(Int.init),
                                          confidences: MLShapedArray<Float>(converting: scores).scalars, vocabulary: vocabulary)
         let text = line.text.trimmingCharacters(in: .whitespaces)
-        let letters = text.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.count
-        // A single character is the easiest thing to see in a drawing.
-        guard line.confidence >= (letters <= 1 ? 0.9 : 0.6), !text.isEmpty else { return nil }
+        guard line.confidence >= 0.6, !text.isEmpty else { return nil }
         return block(text, line: line, lettering: lettering, crop: crop, turned: turned, share: Double(width) / Double(used), image: image)
     }
 
@@ -171,9 +174,11 @@ nonisolated final class TextLineReader: Sendable {
         }.filter { $0.width > 0 && $0.height > 0 && $0.width.isFinite }
         let vertical = turned && VerticalTextLayout.supports(text)
         // Below about 0.8 a reading is a guess, which the rest of the app
-        // expects to see as less than one half.
+        // expects to see as less than one half. A single character is the
+        // easiest thing to see in a drawing.
+        let sure: Float = TextLineDecoding.isSingle(text) ? 0.9 : 0.8
         return RecognizedBlock(id: UUID(), original: text, translation: text, boundingBox: normalized(lettering),
-            confidence: line.confidence < 0.8 ? line.confidence * 0.6 : line.confidence,
+            confidence: line.confidence < sure ? line.confidence * 0.55 : line.confidence,
             sourceLineHeight: (vertical ? cell : lettering.height) / H, flow: vertical ? .vertical : .horizontal,
             sourceColumnWidth: vertical ? cell / W : nil, sourceGlyphBoxes: glyphs.isEmpty ? nil : glyphs)
     }

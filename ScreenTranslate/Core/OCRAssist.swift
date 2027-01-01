@@ -9,7 +9,9 @@ import CoreGraphics
 nonisolated enum OCRAssist {
     /// - blocks: the on-device result (after noise suppression).
     /// - bubbles: detected text containers (skin-toned interiors removed).
-    static func isNeeded(blocks: [RecognizedBlock], bubbles: [SpeechBubble], imageSize: CGSize) -> Bool {
+    /// - writing: where the text line finder sees lettering, if it was asked.
+    ///   Faces and clothes enclosed by a bubble-like outline hold ink as well.
+    static func isNeeded(blocks: [RecognizedBlock], bubbles: [SpeechBubble], imageSize: CGSize, writing: [CGRect]? = nil) -> Bool {
         let positioned = blocks.filter { $0.placement == .overlay }
         // Nothing readable at all: handwriting or lettering the recognizer
         // could not start on.
@@ -29,7 +31,9 @@ nonisolated enum OCRAssist {
         for bubble in bubbles where bubble.isDialogue {
             guard positioned.contains(where: { bubble.bounds.contains(CGPoint(x: $0.boundingBox.midX, y: $0.boundingBox.midY)) }) else { continue }
             let columns = BubbleText.missingColumns(in: bubble, blocks: blocks, imageSize: imageSize)
-            unread += columns.reduce(0) { $0 + $1.filter { !$0.rotate }.count }
+            unread += columns.joined().filter { cell in
+                !cell.rotate && writing?.contains { $0.contains(CGPoint(x: cell.box.midX, y: cell.box.midY)) } != false
+            }.count
             if unread >= 2 { return true }
         }
         return false

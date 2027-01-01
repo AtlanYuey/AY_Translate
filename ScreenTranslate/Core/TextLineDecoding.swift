@@ -6,6 +6,8 @@ import CoreGraphics
 /// Turns the raw output of the two text line models into lines and characters.
 /// Kept apart from Core ML so that it runs, and is tested, anywhere.
 nonisolated enum TextLineDecoding {
+    static func isSingle(_ text: String) -> Bool { text.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.count <= 1 }
+
     /// The core of one line of text on the detector's map, in map pixels with
     /// the origin at the top left. The detector marks less than the lettering:
     /// grow the area before using it.
