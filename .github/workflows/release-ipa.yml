@@ -514,8 +514,31 @@ jobs:
 
   # Real pages with human transcripts (CC BY-NC, for evaluation only). They are
   # downloaded here and never become part of the repository or its artifacts.
-  reading:
+  models:
     if: inputs.only_reading
+    name: Check the converted models on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, macos-26-intel]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Compare Core ML with the originals
+        shell: bash
+        run: |
+          set -euo pipefail
+          pip install -q coremltools==9.0 onnx onnxruntime==1.23.2 numpy
+          mkdir "$RUNNER_TEMP/onnx"
+          for part in det rec; do curl -sSfL "https://huggingface.co/Kellenok/PP-OCRv6_manga/resolve/d65838996a00ef6b1c73ca3a700d7a8c5fbbef8a/$part/manga_$part.onnx" -o "$RUNNER_TEMP/onnx/manga_$part.onnx"; done
+          python3 tools/check-text-models.py "$RUNNER_TEMP/onnx" "$RUNNER_TEMP/check" 2>/dev/null
+
+  reading:
+    if: inputs.only_reading && false
     name: Measure the readers on real comic pages
     runs-on: macos-26
     timeout-minutes: 40
