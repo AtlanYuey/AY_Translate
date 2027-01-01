@@ -1,7 +1,8 @@
 #if canImport(Vision) && canImport(CoreGraphics)
 import Foundation
 import CoreGraphics
-import Vision
+import CoreML
+@preconcurrency import Vision
 
 /// The same local recognizer runs in the app, Share extension and native macOS
 /// regression tests. Callers normalize image orientation before this boundary.

@@ -686,7 +686,9 @@ final class AppState: ObservableObject {
             let bubbleCount = overlay.filter { $0.container != nil }.count
             let textOnly = document.blocks.count - overlay.count
             let parts: [String] = ["regions=" + String(overlay.count), "bubbles=" + String(bubbleCount), "unchanged=" + String(unchanged),
-                                   "undrawn=" + String(undrawn), "textOnly=" + String(textOnly), "scale=" + String(settings.overlayTextScale)]
+                                   "undrawn=" + String(undrawn), "textOnly=" + String(textOnly), "scale=" + String(settings.overlayTextScale),
+                                   "read=" + String(format: "%.1f", recognitionSeconds), "translate=" + String(format: "%.1f", translationSeconds),
+                                   "os=" + UIDevice.current.systemVersion]
             diagnostics.recordSummary(parts.joined(separator: " "))
         }
         diagnostics?.end("completed")

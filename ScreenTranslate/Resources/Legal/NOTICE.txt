@@ -19,4 +19,7 @@ new branding, and the com.atlanyuey.translate application identity.
 Provider icon artwork includes LobeHub Icons (MIT). See ProviderIcons-LICENSE.
 The app includes AtlanYuey Sans SC and AtlanYuey Sans R SC (SemiBold), under the
 SIL OFL 1.1. See AtlanYueySans-OFL. Source: https://github.com/AtlanYuey/AY-Fonts
+The app includes PP-OCRv6_manga v0.3 (text line detector and recognizer), converted
+to Core ML, under the Apache License 2.0. Fine-tuned by Kellenok on Manga109-s from
+PaddlePaddle's PP-OCRv6. Source: https://huggingface.co/Kellenok/PP-OCRv6_manga
 The Yomogi font is used only by the test suite, under its bundled SIL OFL 1.1.

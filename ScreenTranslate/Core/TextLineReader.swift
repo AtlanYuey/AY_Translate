@@ -1,22 +1,24 @@
 #if canImport(CoreML) && canImport(CoreGraphics)
 import CoreGraphics
-import CoreML
+@preconcurrency import CoreML
 import Foundation
 
 /// Finds and reads lines of Japanese and Chinese lettering with two small
 /// models that are part of the app (PP-OCRv6_manga, see NOTICE and
-/// tools/convert-text-models.py). On comic pages
-/// they read more exactly than the system's recognizer, in a fraction of the
-/// time and memory.
+/// tools/convert-text-models.py). On comic pages they read more exactly than
+/// the system's recognizer, in a fraction of the time.
 nonisolated final class TextLineReader: Sendable {
-    private let detector: MLModel
-    private let recognizer: MLModel
+    /// The asynchronous predictions may run side by side, although the class
+    /// itself is not marked as safe to share.
+    private struct Model: @unchecked Sendable { let core: MLModel }
+    private let detector: Model
+    private let recognizer: Model
     private let vocabulary: [String]
 
     private static let detectorSizes: [(height: Int, width: Int)] = [(960, 704), (704, 960), (960, 960), (1216, 576), (576, 1216)]
     private static let lineHeight = 48, lineWidths = [160, 320, 480, 640, 960, 1280]
 
-    private init(detector: MLModel, recognizer: MLModel, vocabulary: [String]) {
+    private init(detector: Model, recognizer: Model, vocabulary: [String]) {
         self.detector = detector; self.recognizer = recognizer; self.vocabulary = vocabulary
     }
 
@@ -37,22 +39,23 @@ nonisolated final class TextLineReader: Sendable {
     static func release() async { await store.release() }
 
     private static func load() async throws -> TextLineReader {
+        async let detector = model("TextLineDetector")
+        async let recognizer = model("TextLineRecognizer")
+        guard let file = resource("TextLineVocabulary", "txt") else { throw CocoaError(.fileNoSuchFile) }
+        return try await TextLineReader(detector: detector, recognizer: recognizer, vocabulary: TextLineDecoding.vocabulary(Data(contentsOf: file)))
+    }
+
+    private static func model(_ name: String) async throws -> Model {
         let configuration = MLModelConfiguration()
         // Small enough for the processor cores. The Neural Engine would first
         // spend seconds on preparing every input size after an installation,
         // and both it and the graphics cores cost the Share extension memory.
         configuration.computeUnits = .cpuOnly
-        async let detector = model("TextLineDetector", configuration)
-        async let recognizer = model("TextLineRecognizer", configuration)
-        guard let file = resource("TextLineVocabulary", "txt") else { throw CocoaError(.fileNoSuchFile) }
-        return try await TextLineReader(detector: detector, recognizer: recognizer, vocabulary: TextLineDecoding.vocabulary(Data(contentsOf: file)))
-    }
-
-    private static func model(_ name: String, _ configuration: MLModelConfiguration) async throws -> sending MLModel {
-        if let compiled = resource(name, "mlmodelc") { return try await MLModel.load(contentsOf: compiled, configuration: configuration) }
+        if let compiled = resource(name, "mlmodelc") { return Model(core: try await MLModel.load(contentsOf: compiled, configuration: configuration)) }
         // The Swift package used for tests carries the models as they are.
         guard let source = resource(name, "mlpackage") else { throw CocoaError(.fileNoSuchFile) }
-        return try await MLModel.load(contentsOf: MLModel.compileModel(at: source), configuration: configuration)
+        let compiled = try await MLModel.compileModel(at: source)
+        return Model(core: try await MLModel.load(contentsOf: compiled, configuration: configuration))
     }
 
     private static func resource(_ name: String, _ type: String) -> URL? {
@@ -89,7 +92,7 @@ nonisolated final class TextLineReader: Sendable {
                       guard let part = image.cropping(to: window) else { return }
                       context.draw(part, in: CGRect(x: 0, y: 0, width: size.width, height: size.height))
                   }) else { continue }
-            let output = try await detector.prediction(from: input)
+            let output = try await detector.core.prediction(from: input)
             guard let map = output.featureValue(for: "map")?.multiArrayValue else { continue }
             let sx = window.width / CGFloat(size.width), sy = window.height / CGFloat(size.height)
             func placed(_ r: CGRect) -> CGRect {
@@ -142,7 +145,7 @@ nonisolated final class TextLineReader: Sendable {
                 context.draw(part, in: CGRect(x: 0, y: 0, width: CGFloat(used), height: height))
             }
         }) else { return nil }
-        let output = try await recognizer.prediction(from: input)
+        let output = try await recognizer.core.prediction(from: input)
         guard let symbols = output.featureValue(for: "symbol")?.multiArrayValue, let scores = output.featureValue(for: "confidence")?.multiArrayValue else { return nil }
         let line = TextLineDecoding.line(symbols: MLShapedArray<Int32>(converting: symbols).scalars.map(Int.init),
                                          confidences: MLShapedArray<Float>(converting: scores).scalars, vocabulary: vocabulary)
