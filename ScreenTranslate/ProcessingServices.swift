@@ -46,7 +46,11 @@ struct ProcessingServices {
             aiTranslation: { blocks, source, target, configuration, key in
                 try await client.translate(blocks, source: prompt(source), target: prompt(target: target), configuration: configuration, apiKey: key)
             },
-            prepare: { Task.detached(priority: .userInitiated) { _ = try? await TextLineReader.shared() } },
+            prepare: {
+                // Most pictures are screenshots of this device.
+                let ratio: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 1.36 : 2.1
+                Task.detached(priority: .userInitiated) { await TextLineReader.prepare(ratio: ratio) }
+            },
             needsAssist: { image, blocks in
                 // The cheap evidence (nothing read, hesitant or misread lines)
                 // needs no pixels; unread bubble text needs the bubbles.

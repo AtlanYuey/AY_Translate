@@ -27,6 +27,13 @@ final class TextLineDecodingTests: XCTestCase {
         XCTAssertEqual(line.positions, [1.5 / 8, 4.5 / 8, 5.5 / 8])
     }
 
+    func testAVerticalLongVowelMarkIsNotTheNumberOne() {
+        for (read, meant) in [("このケ一キは", "このケーキは"), ("コ一ヒ一を", "コーヒーを"), ("しかし一一", "しかしーー"), ("ねえ一！", "ねえー！"),
+                              ("パン一つ", "パン一つ"), ("ペン一本", "ペン一本"), ("もう一度", "もう一度"), ("一口だけ", "一口だけ"), ("その一", "その一")] {
+            XCTAssertEqual(TextLineDecoding.restoringLongVowels(read), meant)
+        }
+    }
+
     func testTheBundledVocabularyMatchesTheModel() throws {
         let file = URL(fileURLWithPath: #filePath).appendingPathComponent("../../../ScreenTranslate/Core/TextReader/TextLineVocabulary.txt").standardizedFileURL
         // 19,053 characters, the blank and the space.

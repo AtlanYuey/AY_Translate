@@ -35,6 +35,18 @@ nonisolated final class TextLineReader: Sendable {
     static func shared() async throws -> TextLineReader { try await store.reader() }
     static func release() async { await store.release() }
 
+    /// Load what a picture of these proportions (height by width) will need.
+    static func prepare(ratio: CGFloat) async {
+        guard let reader = try? await shared() else { return }
+        _ = try? await reader.detector.function(name(detectorSize(ratio)))
+    }
+
+    private static func detectorSize(_ ratio: CGFloat) -> (height: Int, width: Int) {
+        func distance(_ size: (height: Int, width: Int)) -> Double { abs(log(Double(size.height) / Double(size.width) / ratio)) }
+        return detectorSizes.min { distance($0) < distance($1) } ?? (960, 960)
+    }
+    private static func name(_ size: (height: Int, width: Int)) -> String { "h\(size.height)w\(size.width)" }
+
     private static func load() async throws -> TextLineReader {
         guard let file = resource("TextLineVocabulary", "txt") else { throw CocoaError(.fileNoSuchFile) }
         async let detector = compiled("TextLineDetector")
@@ -115,13 +127,12 @@ nonisolated final class TextLineReader: Sendable {
         var lines: [(crop: CGRect, lettering: CGRect)] = []
         for window in TextLineDecoding.windows(width: image.width, height: image.height) {
             try Task.checkCancellation()
-            let ratio = window.height / window.width
-            guard let size = Self.detectorSizes.min(by: { abs(log(Double($0.height) / Double($0.width) / ratio)) < abs(log(Double($1.height) / Double($1.width) / ratio)) }),
-                  let input = Self.input(width: size.width, height: size.height, mean: (0.485, 0.456, 0.406), deviation: (0.229, 0.224, 0.225), draw: { context in
+            let size = Self.detectorSize(window.height / window.width)
+            guard let input = Self.input(width: size.width, height: size.height, mean: (0.485, 0.456, 0.406), deviation: (0.229, 0.224, 0.225), draw: { context in
                       guard let part = image.cropping(to: window) else { return }
                       context.draw(part, in: CGRect(x: 0, y: 0, width: size.width, height: size.height))
                   }) else { continue }
-            let output = try await detector.function("h\(size.height)w\(size.width)").core.prediction(from: input)
+            let output = try await detector.function(Self.name(size)).core.prediction(from: input)
             guard let map = output.featureValue(for: "map")?.multiArrayValue else { continue }
             let sx = window.width / CGFloat(size.width), sy = window.height / CGFloat(size.height)
             func placed(_ r: CGRect) -> CGRect {
@@ -178,7 +189,7 @@ nonisolated final class TextLineReader: Sendable {
         guard let symbols = output.featureValue(for: "symbol")?.multiArrayValue, let scores = output.featureValue(for: "confidence")?.multiArrayValue else { return nil }
         let line = TextLineDecoding.line(symbols: MLShapedArray<Int32>(converting: symbols).scalars.map(Int.init),
                                          confidences: MLShapedArray<Float>(converting: scores).scalars, vocabulary: vocabulary)
-        let text = line.text.trimmingCharacters(in: .whitespaces)
+        let text = TextLineDecoding.restoringLongVowels(line.text.trimmingCharacters(in: .whitespaces))
         guard line.confidence >= 0.6, !text.isEmpty else { return nil }
         return block(text, line: line, lettering: lettering, crop: crop, turned: turned, share: Double(width) / Double(used), image: image)
     }
