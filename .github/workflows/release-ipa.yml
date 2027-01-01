@@ -401,34 +401,6 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  vision:
-    if: inputs.inspect_run_id == '' && !inputs.only_layout
-    name: Verify native Vision on Intel
-    runs-on: macos-26-intel
-    timeout-minutes: 15
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-    steps:
-      - uses: actions/checkout@v7
-      - name: Run the production recognizer on real Japanese and small text
-        shell: bash
-        run: |
-          set -euo pipefail
-          xcodebuild -version
-          swift test --jobs 3 --filter VisionCoreTests 2>&1 | tee "$RUNNER_TEMP/vision-core-tests.log"
-      - name: Show why the test process crashed
-        if: failure()
-        run: python3 .github/scripts/print-crash-report.py
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: native-vision-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/vision-core-tests.log
-            ${{ runner.temp }}/vision-core
-          if-no-files-found: warn
-          retention-days: 14
-
   ipad:
     if: inputs.inspect_run_id == '' && !inputs.only_reading
     name: Check ${{ matrix.device }} portrait and landscape
@@ -506,6 +478,9 @@ jobs:
           set -euo pipefail
           xcodebuild -version
           swift test --jobs 3 2>&1 | tee "$RUNNER_TEMP/minimum-core.log"
+      - name: Show why the test process crashed
+        if: failure()
+        run: python3 .github/scripts/print-crash-report.py
       - name: Test the app, Share extension and interface on the oldest supported system
         if: ${{ !cancelled() }}
         shell: bash
@@ -576,7 +551,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, vision, ipad, minimum]
+    needs: [build, ipad, minimum]
     runs-on: ubuntu-latest
     permissions:
       contents: write
