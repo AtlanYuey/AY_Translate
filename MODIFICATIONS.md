@@ -8,6 +8,7 @@ AY Translate 由 AtlanYuey 于 2026 年基于 [Translate Screen](https://github.
 
 - `.github/scripts/export-simulator-processing.py`
 - `.github/scripts/newest-xcode.py`
+- `.github/scripts/print-crash-report.py`
 - `.github/scripts/simulator.py`
 - `.github/scripts/verify-bundled-shortcut.py`
 - `.github/scripts/verify-share-ui-report.py`
@@ -346,6 +347,7 @@ AY Translate 由 AtlanYuey 于 2026 年基于 [Translate Screen](https://github.
 - `docs/实时翻译评估.md`
 - `docs/开发与验证.md`
 - `docs/竖排识别与接口修复.md`
+- `tools/check-text-models.py`
 - `tools/convert-text-models.py`
 - `tools/sign-shortcut.sh`
 

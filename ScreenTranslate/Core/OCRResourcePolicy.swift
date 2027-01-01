@@ -9,14 +9,12 @@ nonisolated struct OCRResourcePolicy: Sendable {
     let memoryLimited: Bool
     let constrained: Bool
     /// The extension's measured headroom (os_proc_available_memory) is large
-    /// enough for the Neural Engine path and two overlapping recognizers.
+    /// enough for the Neural Engine path.
     /// Device logs showed the accelerated path adding roughly 70 MB; require
     /// more than twice that. An unknown (zero) budget is never treated as ample.
     let ample: Bool
     var tileDimension: Int { constrained ? 1024 : 1536 }
     var prefersCPU: Bool { memoryLimited && !ample }
-    /// Run the independent full-page recognizer alongside the document tiles.
-    var allowsConcurrentPasses: Bool { !memoryLimited || ample }
 
     static let ampleHeadroom: UInt64 = 160 * 1_024 * 1_024
 
