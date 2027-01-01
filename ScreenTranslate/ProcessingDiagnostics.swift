@@ -59,7 +59,7 @@ final class ProcessingDiagnostics {
             }
     }
 
-    deinit { if let memoryObserver { NotificationCenter.default.removeObserver(memoryObserver) } }
+    isolated deinit { if let memoryObserver { NotificationCenter.default.removeObserver(memoryObserver) } }
 
     func begin(id: UUID, target: String, stage: String = "reading") {
         if current != nil { end("replaced") }
