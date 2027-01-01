@@ -460,6 +460,43 @@ final class InterfaceAndServiceTests: XCTestCase {
         state.closeResult()
     }
 
+    /// A page's backgrounds are made a few regions at a time. Each step once
+    /// began through a view update, and SwiftUI ignores the third such change
+    /// within one frame: a fast iPhone stopped for good at "Preparing image…".
+    func testEveryRegionIsPreparedHoweverQuicklyTheStepsFinish() async throws {
+        settings.source = .english; settings.target = .chinese
+        let provider = service("本地测试替身")
+        try settings.saveService(provider, keyReplacement: nil)
+        try settings.selectService(provider.id, for: .translation)
+        settings.grantConsent(for: .translation)
+        let regions = (0..<90).map { index in
+            RecognizedBlock(id: UUID(), original: "Label \(index)", translation: "Label \(index)",
+                boundingBox: CGRect(x: 0.05 + 0.15 * Double(index % 6), y: 0.05 + 0.06 * Double(index / 6), width: 0.05, height: 0.01), confidence: 1)
+        }
+        var injected = services(regions)
+        injected.aiTranslation = { blocks, _, _, _, _ in Dictionary(uniqueKeysWithValues: blocks.map { ($0.id, "标签") }) }
+        let scene = try XCTUnwrap(scene), previousWindow = scene.keyWindow
+        defer { previousWindow?.makeKeyAndVisible() }
+        for mode in [ResultDisplayMode.overlay, .text] {
+            settings.defaultResultMode = mode
+            let journal = ProcessingDiagnostics(defaults: defaults, keys: keys, context: "app")
+            let state = AppState(settings: settings, history: HistoryStore(fileURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)), services: injected, diagnostics: journal)
+            state.process(image())
+            for _ in 0..<200 where state.phase != .ready { try await Task.sleep(for: .milliseconds(10)) }
+            let id = try XCTUnwrap(state.document?.id)
+            XCTAssertEqual(state.document?.blocks.count, regions.count)
+            let window = UIWindow(windowScene: scene)
+            window.rootViewController = UIHostingController(rootView: TranslationResultView().environmentObject(state).environmentObject(settings).environmentObject(state.history))
+            window.makeKeyAndVisible()
+            defer { window.isHidden = true }
+            func entry() -> ProcessingDiagnostics.Entry? { journal.reports().first { $0.id == id } }
+            for _ in 0..<500 where entry()?.stage != "background" || entry()?.outcome != "completed" { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertEqual(entry()?.stage, "background")
+            XCTAssertEqual(entry()?.outcome, "completed", "\(mode): the page must finish")
+            state.closeResult()
+        }
+    }
+
     func testSharedKeychainSynchronizesTwoIndependentPreferencesSuites() throws {
         let otherName = suite + ".extension", other = UserDefaults(suiteName: otherName)!
         defer { other.removePersistentDomain(forName: otherName) }
