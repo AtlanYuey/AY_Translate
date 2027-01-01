@@ -2655,7 +2655,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Apple Translation · Gratis"
+            "value": "Traducción de Apple · Gratis"
           }
         },
         "ko": {
@@ -3567,7 +3567,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "プロバイダーを選択"
+            "value": "プロバイダを選択"
           }
         },
         "fr": {
@@ -4260,7 +4260,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "プロバイダー"
+            "value": "プロバイダ"
           }
         },
         "fr": {
@@ -7352,7 +7352,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Por defecto se usan Apple Vision y Apple Translation en el dispositivo, sin clave. Los modelos pueden requerir una descarga inicial. Sin servidor propio de imágenes, cuenta, analítica ni anuncios."
+            "value": "Por defecto se usan Apple Vision y Traducción de Apple en el dispositivo, sin clave. Los modelos pueden requerir una descarga inicial. Sin servidor propio de imágenes, cuenta, analítica ni anuncios."
           }
         },
         "ko": {
@@ -8418,7 +8418,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "選択したAIエンジンのみが送信します。外部料金やプロバイダーのデータ保存方針が適用されます。"
+            "value": "選択したAIエンジンのみが送信します。外部料金やプロバイダのデータ保存方針が適用されます。"
           }
         },
         "fr": {
@@ -11498,7 +11498,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "認証、クエリパラメータ、またはフラグメントなしで HTTPS ベース URL を使用します。 プロバイダーの API プレフィックスを /v1 に含めます。"
+            "value": "認証、クエリパラメータ、またはフラグメントなしで HTTPS ベース URL を使用します。 プロバイダの API プレフィックスを /v1 に含めます。"
           }
         },
         "fr": {
@@ -14191,7 +14191,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Apple Translation no admite estos idiomas. Elige un servicio de IA en Más o cambia los idiomas de origen y destino."
+            "value": "Traducción de Apple no admite estos idiomas. Elige un servicio de IA en Más o cambia los idiomas de origen y destino."
           }
         },
         "ko": {

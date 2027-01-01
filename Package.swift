@@ -1,4 +1,4 @@
-// swift-tools-version: 6.2
+// swift-tools-version: 6.3
 import PackageDescription
 
 let package = Package(
@@ -9,5 +9,5 @@ let package = Package(
         .target(name: "ScreenTranslationCore", path: "ScreenTranslate/Core", swiftSettings: [.defaultIsolation(MainActor.self)]),
         .testTarget(name: "ScreenTranslationCoreTests", dependencies: ["ScreenTranslationCore"], resources: [.copy("Fixtures")])
     ],
-    swiftLanguageModes: [.v5]
+    swiftLanguageModes: [.v6]
 )

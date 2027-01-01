@@ -1,19 +1,19 @@
 import XCTest
 import UIKit
 
+@MainActor
 final class ScreenTranslateUITests: XCTestCase {
-    override func setUpWithError() throws { continueAfterFailure = false; executionTimeAllowance = 600 }
+    override func setUp() async throws { continueAfterFailure = false; executionTimeAllowance = 600 }
 
     func testRealShareExtensionRecognizesTogglesAndReturnsToInvokingApp() throws {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.launchArguments = ["--ui-test-reset", "--ui-test-share", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
-        let portrait = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        XCTAssertTrue(wait(20) {
             let frame = app.windows.firstMatch.frame
             return frame.height > frame.width
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [portrait], timeout: 20), .completed)
+        })
         XCTAssertTrue(app.buttons["share.test.present"].waitForExistence(timeout: 20))
         var canvasFrame = CGRect.zero
         let screenFrame = app.frame
@@ -127,11 +127,10 @@ final class ScreenTranslateUITests: XCTestCase {
         // simulator can take seconds to lift the row and to make room for it,
         // and the system cancels a drop that ends before that.
         row("Alpha").press(forDuration: 2, thenDragTo: row("Charlie"), withVelocity: .slow, thenHoldForDuration: 4)
-        let moved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in row("Alpha").frame.minY > row("Charlie").frame.minY }, object: nil)
-        let result = XCTWaiter.wait(for: [moved], timeout: 10)
+        let moved = wait(10) { row("Alpha").frame.minY > row("Charlie").frame.minY }
         let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         capture.name = "使用顺序-长按拖动后"; capture.lifetime = .keepAlways; add(capture)
-        XCTAssertEqual(result, .completed, app.debugDescription)
+        XCTAssertTrue(moved, app.debugDescription)
 
         row("Bravo").swipeLeft()
         app.buttons["Remove"].firstMatch.tap()
@@ -179,8 +178,7 @@ final class ScreenTranslateUITests: XCTestCase {
         welcome.tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Using ChatGPT plan")).firstMatch.waitForExistence(timeout: 10), app.debugDescription)
         let save = app.buttons["Save"].firstMatch
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in save.isEnabled }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed, "The first model of the account is chosen")
+        XCTAssertTrue(wait(20) { save.isEnabled }, "The first model of the account is chosen")
         save.tap()
         let allow = app.alerts.buttons["Allow"].firstMatch
         XCTAssertTrue(allow.waitForExistence(timeout: 20), app.debugDescription)
@@ -222,13 +220,23 @@ final class ScreenTranslateUITests: XCTestCase {
         for orientation in orientations {
             XCUIDevice.shared.orientation = orientation
             let landscape = orientation == .landscapeLeft
-            let rotated = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            let rotated = wait(20) {
                 let frame = app.windows.firstMatch.frame
                 return landscape ? frame.width > frame.height : frame.height > frame.width
-            }, object: nil)
-            XCTAssertEqual(XCTWaiter.wait(for: [rotated], timeout: 20), .completed, "The window must finish rotating before reviewing its layout")
+            }
+            XCTAssertTrue(rotated, "The window must finish rotating before reviewing its layout")
             reviewSettings(app, name: "\(orientation.rawValue)")
         }
+    }
+
+    /// Looks every half second, as the system's own predicate expectation does.
+    private func wait(_ seconds: TimeInterval, until condition: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while !condition() {
+            guard Date() < deadline else { return false }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        return true
     }
 
     /// The window's frame once it has stopped changing for two seconds.
@@ -275,10 +283,7 @@ final class ScreenTranslateUITests: XCTestCase {
         // RemoteContainerView while launching on a cold hosted simulator.
         // Swiping that placeholder does not test extension discovery. Require
         // real app-row content before looking for our particular extension.
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            shareCell.exists || app.cells["shareCell"].firstMatch.exists
-        }, object: nil)
-        guard XCTWaiter.wait(for: [ready], timeout: 120) == .completed else {
+        guard wait(120, until: { shareCell.exists || app.cells["shareCell"].firstMatch.exists }) else {
             failWithScreenshot(app, name: "系统分享面板未加载应用列表")
             return false
         }

@@ -46,16 +46,17 @@ jobs:
               ref = api('git/tags/' + ref['sha'])['object']
           assert ref['type'] == 'commit' and ref['sha'] == build['head_sha'], 'Tag differs from tested source'
           checks = {j['name']: j['conclusion'] for j in api('actions/runs/' + run + '/jobs?per_page=100')['jobs']}
-          for name in ['Test and build unsigned IPA', 'Verify native Vision on macOS 15 Intel', 'Check iPad portrait and landscape']:
+          for name in ['Test and build unsigned IPA', 'Verify native Vision on Intel', 'Check iPad portrait and landscape',
+                       'Check iPhone Duo portrait and landscape', 'Every test on iOS 26 with Xcode 26']:
               assert checks.get(name) == 'success', 'Required validation did not pass: ' + name
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
               output.write('version=' + tag[1:] + '\n')
               output.write('sha=' + ref['sha'] + '\n')
           PY
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ steps.verified.outputs.sha }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
           run-id: ${{ inputs.run_id }}

@@ -33,7 +33,6 @@ env:
   PROJECT: ScreenTranslate.xcodeproj
   SCHEME: ScreenTranslate
   APP_NAME: ScreenTranslate
-  DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
 
 jobs:
   inspect:
@@ -45,6 +44,9 @@ jobs:
       contents: read
       actions: read
     steps:
+      - uses: actions/checkout@v7
+      - name: Use the newest Xcode
+        run: echo "DEVELOPER_DIR=$(python3 .github/scripts/newest-xcode.py)" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
@@ -94,18 +96,16 @@ jobs:
       ipa_name: ${{ steps.metadata.outputs.ipa_name }}
     steps:
       - uses: actions/checkout@v7
+      - name: Use the newest Xcode
+        run: echo "DEVELOPER_DIR=$(python3 .github/scripts/newest-xcode.py)" >> "$GITHUB_ENV"
 
-      - name: Check runner and SDK prerequisites
+      - name: Record the machine and its tools
         shell: bash
         run: |
           set -euo pipefail
           uname -m
           sysctl hw.memsize
           df -h "$RUNNER_TEMP"
-          if [[ ! -d "$DEVELOPER_DIR" ]]; then
-            echo "::error::Runner image is missing Xcode 27.3. This is a toolchain prerequisite failure."
-            exit 1
-          fi
           xcodebuild -version
           xcodebuild -showsdks
           swift --version
@@ -193,13 +193,13 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Choose an available iOS simulator
+      - name: Prepare an iPhone with the newest iOS
         id: simulator
+        timeout-minutes: 20
         shell: bash
         run: |
           set -euo pipefail
-          xcrun simctl list devices available --json > "$RUNNER_TEMP/simulators.json"
-          DESTINATION="$(python3 .github/scripts/simulator-destination.py < "$RUNNER_TEMP/simulators.json")"
+          DESTINATION="$(python3 .github/scripts/simulator.py iPhone)"
           echo "destination=$DESTINATION" >> "$GITHUB_OUTPUT"
 
       - name: Compile iOS app and hosted tests
@@ -399,11 +399,11 @@ jobs:
 
   vision:
     if: inputs.inspect_run_id == '' && !inputs.only_layout
-    name: Verify native Vision on macOS 15 Intel
-    runs-on: macos-15-intel
+    name: Verify native Vision on Intel
+    runs-on: macos-26-intel
     timeout-minutes: 15
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       - uses: actions/checkout@v7
       - name: Run the production recognizer on real Japanese and small text
@@ -433,26 +433,17 @@ jobs:
         device: [iPad, iPhone Duo]
     steps:
       - uses: actions/checkout@v7
-      # Earlier simulators refuse to fold, and the runner image has none newer.
-      - name: Install the iOS 27.3 simulator
-        if: matrix.device == 'iPhone Duo'
+      - name: Use the newest Xcode
+        run: echo "DEVELOPER_DIR=$(python3 .github/scripts/newest-xcode.py)" >> "$GITHUB_ENV"
+      - name: Prepare a device with the newest iOS
+        id: simulator
         timeout-minutes: 20
         shell: bash
         run: |
           set -euo pipefail
-          xcodebuild -downloadPlatform iOS 2>&1 | tail -n 5
-          xcrun simctl list runtimes
-          for RUNTIME in $(xcrun simctl list runtimes --json | python3 -c 'import json,sys; print(*[r["identifier"] for r in json.load(sys.stdin)["runtimes"] if r["isAvailable"] and r["version"].startswith("27.3") and "iOS" in r["identifier"]])'); do
-            xcrun simctl create "iPhone Duo" com.apple.CoreSimulator.SimDeviceType.iPhone-Duo "$RUNTIME" || true
-          done
-      - name: Choose an available simulator
-        id: simulator
-        shell: bash
-        run: |
-          set -euo pipefail
           xcodebuild -version
-          xcrun simctl list devices available --json > "$RUNNER_TEMP/ipad-simulators.json"
-          echo "destination=$(python3 .github/scripts/simulator-destination.py "${{ matrix.device }}" < "$RUNNER_TEMP/ipad-simulators.json")" >> "$GITHUB_OUTPUT"
+          DESTINATION="$(python3 .github/scripts/simulator.py "${{ matrix.device }}")"
+          echo "destination=$DESTINATION" >> "$GITHUB_OUTPUT"
       - name: Boot the selected device
         timeout-minutes: 15
         env:
@@ -490,7 +481,6 @@ jobs:
             ${{ runner.temp }}/ipad-tests.log
             ${{ runner.temp }}/iPadResults.xcresult
             ${{ runner.temp }}/ipad-screenshots
-            ${{ runner.temp }}/ipad-simulators.json
           if-no-files-found: warn
           retention-days: 14
 
@@ -514,8 +504,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          xcrun simctl list devices available --json > "$RUNNER_TEMP/simulators.json"
-          DESTINATION="$(python3 .github/scripts/simulator-destination.py < "$RUNNER_TEMP/simulators.json")"
+          DESTINATION="$(python3 .github/scripts/simulator.py iPhone)"
           xcrun simctl bootstatus "${DESTINATION##*id=}" -b
           xcodebuild test -project "$PROJECT" -scheme "$SCHEME" \
             -configuration Debug -destination "$DESTINATION" -parallel-testing-enabled NO -jobs 3 \

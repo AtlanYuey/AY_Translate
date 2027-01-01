@@ -75,7 +75,7 @@ enum SharedImageLoader {
     private static func fileImage(from provider: NSItemProvider, type: String) async throws -> UIImage {
         let dimension = ScreenshotInput.importDimension
         return try await withCheckedThrowingContinuation { continuation in
-            provider.loadFileRepresentation(forTypeIdentifier: type) { url, _ in
+            provider.loadFileRepresentation(forTypeIdentifier: type) { @Sendable url, _ in
                 guard let url else { continuation.resume(throwing: SharedImageError.noImage); return }
                 do { continuation.resume(returning: try ScreenshotInput.decode(file: url, maximumDimension: dimension)) }
                 catch { continuation.resume(throwing: error) }
@@ -85,7 +85,7 @@ enum SharedImageLoader {
 
     private static func objectImage(from provider: NSItemProvider) async throws -> UIImage {
         try await withCheckedThrowingContinuation { continuation in
-            provider.loadObject(ofClass: UIImage.self) { object, _ in
+            provider.loadObject(ofClass: UIImage.self) { @Sendable object, _ in
                 guard let image = object as? UIImage else { continuation.resume(throwing: SharedImageError.noImage); return }
                 continuation.resume(returning: image)
             }
@@ -94,7 +94,7 @@ enum SharedImageLoader {
 
     private static func sharedItem(from provider: NSItemProvider, type: String) async throws -> Payload {
         try await withCheckedThrowingContinuation { continuation in
-            provider.loadItem(forTypeIdentifier: type, options: nil) { item, _ in
+            provider.loadItem(forTypeIdentifier: type, options: nil) { @Sendable item, _ in
                 if let image = item as? UIImage { continuation.resume(returning: .image(image)) }
                 else if let data = item as? Data { continuation.resume(returning: .data(data)) }
                 else if let url = item as? URL, url.isFileURL { continuation.resume(returning: .file(url)) }
@@ -105,7 +105,7 @@ enum SharedImageLoader {
 
     private static func encodedData(from provider: NSItemProvider, type: String) async throws -> Data {
         try await withCheckedThrowingContinuation { continuation in
-            provider.loadDataRepresentation(forTypeIdentifier: type) { data, _ in
+            provider.loadDataRepresentation(forTypeIdentifier: type) { @Sendable data, _ in
                 guard let data else { continuation.resume(throwing: SharedImageError.noImage); return }
                 continuation.resume(returning: data)
             }

@@ -7,7 +7,7 @@ AY Translate 由 AtlanYuey 于 2026 年基于 [Translate Screen](https://github.
 原有 Swift 源文件和工程已加入修改声明。以下为与原项目基线相比的修改/新增文件清单（生成的发布产物不在其中）：
 
 - `.github/scripts/export-simulator-processing.py`
-- `.github/scripts/simulator-destination.py`
+- `.github/scripts/simulator.py`
 - `.github/scripts/verify-bundled-shortcut.py`
 - `.github/scripts/verify-share-ui-report.py`
 - `.github/workflows/release-ipa.yml`

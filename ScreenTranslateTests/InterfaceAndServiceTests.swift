@@ -230,9 +230,10 @@ final class InterfaceAndServiceTests: XCTestCase {
         XCTAssertEqual(keys.sharedWrites, writes, "Refreshing must not republish default properties")
     }
 
-    func testNativeZoomKeepsTheRequestedFocalPointAndSurvivesContentUpdates() {
+    func testNativeZoomKeepsTheRequestedFocalPointAndSurvivesContentUpdates() throws {
         let controller = ZoomScrollController(root: Color.white)
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+        let window = UIWindow(windowScene: try XCTUnwrap(scene))
+        window.frame = CGRect(x: 0, y: 0, width: 400, height: 800)
         window.rootViewController = controller; window.makeKeyAndVisible()
         controller.view.frame = window.bounds; controller.view.layoutIfNeeded()
         let reset = UUID()
@@ -431,7 +432,7 @@ final class InterfaceAndServiceTests: XCTestCase {
         state.process(image())
         for _ in 0..<100 { if case .failed = state.phase { break }; try await Task.sleep(for: .milliseconds(10)) }
         guard case .failed = state.phase else { return XCTFail("Expected OCR failure") }
-        let screenshot = await attach(TranslationResultView().environmentObject(state).environmentObject(settings).environmentObject(state.history).preferredColorScheme(.dark), name: "识别失败仍然保留原图")
+        let screenshot = try await attach(TranslationResultView().environmentObject(state).environmentObject(settings).environmentObject(state.history).preferredColorScheme(.dark), name: "识别失败仍然保留原图")
         let cg = try XCTUnwrap(screenshot.cgImage)
         var pixels = [UInt8](repeating: 0, count: 64 * 128 * 4)
         let fraction = try pixels.withUnsafeMutableBytes { bytes -> Double in
@@ -452,7 +453,7 @@ final class InterfaceAndServiceTests: XCTestCase {
         for _ in 0..<100 where state.phase != .ready { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(state.phase, .ready)
         for size in [CGSize(width: 320, height: 740), CGSize(width: 744, height: 1133), CGSize(width: 1024, height: 768), CGSize(width: 507, height: 768)] {
-            let image = await attach(TranslationResultView().environmentObject(state).environmentObject(settings).environmentObject(state.history).preferredColorScheme(.dark),
+            let image = try await attach(TranslationResultView().environmentObject(state).environmentObject(settings).environmentObject(state.history).preferredColorScheme(.dark),
                 name: "译图窗口-\(Int(size.width))x\(Int(size.height))", size: size)
             XCTAssertEqual(image.size, size)
         }
@@ -984,16 +985,16 @@ final class InterfaceAndServiceTests: XCTestCase {
 
     func testChineseFullScreenAndSettingsSnapshots() async throws {
         settings.interfaceLanguage = .simplifiedChinese
-        await attach(Color.black.overlay { ProcessingEdgeGlow() }, name: "处理中-彩色边缘提示")
-        await attach(NavigationStack {
+        try await attach(Color.black.overlay { ProcessingEdgeGlow() }, name: "处理中-彩色边缘提示")
+        try await attach(NavigationStack {
             AIRequestOptionsView(options: .constant(AIRequestOptions(preset: .deepSeekFast, bodyJSON: #"{"temperature":0.2}"#)))
         }.environmentObject(settings).environment(\.locale, settings.interfaceLocale), name: "中文-模型预设与自定义参数")
-        await attach(LazyVGrid(columns: Array(repeating: GridItem(), count: 5), spacing: 12) {
+        try await attach(LazyVGrid(columns: Array(repeating: GridItem(), count: 5), spacing: 12) {
             ForEach(AIProviderPreset.allCases) { preset in
                 VStack { ProviderIcon(preset: preset).frame(width: 32, height: 32); Text(preset.name).font(.caption2).lineLimit(1) }
             }
         }.padding().preferredColorScheme(.dark), name: "服务商品牌标志-完整显示")
-        await attach(NavigationStack { ServicePresetPicker() }.environmentObject(settings).environment(\.locale, settings.interfaceLocale), name: "中文-选择服务商")
+        try await attach(NavigationStack { ServicePresetPicker() }.environmentObject(settings).environment(\.locale, settings.interfaceLocale), name: "中文-选择服务商")
 
         executionTimeAllowance = 120
         settings.interfaceLanguage = .simplifiedChinese
@@ -1013,7 +1014,7 @@ final class InterfaceAndServiceTests: XCTestCase {
         XCTAssertEqual(state.phase, .ready)
         XCTAssertEqual(state.document?.blocks.count, fixture.blocks.count)
         try settings.removeService(provider.id)
-        await attach(TranslationResultView().environmentObject(state).environmentObject(settings).environmentObject(state.history), name: "中文-全屏结果-无导航栏与底栏")
+        try await attach(TranslationResultView().environmentObject(state).environmentObject(settings).environmentObject(state.history), name: "中文-全屏结果-无导航栏与底栏")
         let original = XCTAttachment(image: fixture.image)
         original.name = "中文-译图-原图"; original.lifetime = .keepAlways; add(original)
         for (rounded, name) in [(false, "黑体"), (true, "圆体")] {
@@ -1022,24 +1023,24 @@ final class InterfaceAndServiceTests: XCTestCase {
             let image = XCTAttachment(image: ScreenshotRendering.translatedImage(document, palette: ScreenshotRendering.palette(for: document), textScale: 1))
             image.name = "中文-译图-AY-" + name; image.lifetime = .keepAlways; add(image)
         }
-        await attach(NavigationStack { OverlayFontView() }.environmentObject(settings).environment(\.locale, settings.interfaceLocale), name: "中文-译文字体")
+        try await attach(NavigationStack { OverlayFontView() }.environmentObject(settings).environment(\.locale, settings.interfaceLocale), name: "中文-译文字体")
         settings.overlayFont = .system
-        await attach(NavigationStack { SettingsView() }.environmentObject(settings).environmentObject(state.history).environment(\.locale, settings.interfaceLocale), name: "中文-设置")
-        await attach(NavigationStack { SettingsView() }.environmentObject(settings).environmentObject(state.history).environment(\.locale, settings.interfaceLocale).preferredColorScheme(.dark), name: "中文-深色设置")
+        try await attach(NavigationStack { SettingsView() }.environmentObject(settings).environmentObject(state.history).environment(\.locale, settings.interfaceLocale), name: "中文-设置")
+        try await attach(NavigationStack { SettingsView() }.environmentObject(settings).environmentObject(state.history).environment(\.locale, settings.interfaceLocale).preferredColorScheme(.dark), name: "中文-深色设置")
         let a = SavedAIService(name: "DeepSeek 日常翻译", preset: .deepSeek, configuration: .init(baseURL: AIProviderPreset.deepSeek.baseURL, model: "deepseek-v4-flash"))
         let b = SavedAIService(name: "Gemini 图像识别", preset: .gemini, configuration: .init(baseURL: AIProviderPreset.gemini.baseURL, model: "gemini-3.8-flash"))
         try settings.saveService(a, keyReplacement: nil); try settings.saveService(b, keyReplacement: nil)
         for service in [a, b] { settings.grantConsent(for: .translation, service: service) }
         try settings.setChain([a.id, b.id], for: .translation)
-        await attach(NavigationStack { EngineSelectionView(profile: .translation) }.environmentObject(settings).environment(\.locale, settings.interfaceLocale), name: "中文-翻译使用顺序")
-        await attach(NavigationStack { AIServicesView() }.environmentObject(settings).environment(\.locale, settings.interfaceLocale).preferredColorScheme(.dark), name: "中文-多服务管理")
-        await attach(NavigationStack { AIServiceEditor(service: b) }.environmentObject(settings).environment(\.locale, settings.interfaceLocale).preferredColorScheme(.dark), name: "中文-自定义服务名称与接口")
+        try await attach(NavigationStack { EngineSelectionView(profile: .translation) }.environmentObject(settings).environment(\.locale, settings.interfaceLocale), name: "中文-翻译使用顺序")
+        try await attach(NavigationStack { AIServicesView() }.environmentObject(settings).environment(\.locale, settings.interfaceLocale).preferredColorScheme(.dark), name: "中文-多服务管理")
+        try await attach(NavigationStack { AIServiceEditor(service: b) }.environmentObject(settings).environment(\.locale, settings.interfaceLocale).preferredColorScheme(.dark), name: "中文-自定义服务名称与接口")
         let plan = SavedAIService(preset: .chatGPT, configuration: .init(baseURL: AIProviderPreset.chatGPT.baseURL, model: ""))
         let server = ChatGPTFixture()
         settings.chatGPT = ChatGPTSession(keys: ServiceTestKeys(), defaults: defaults, transport: server.respond)
-        await attach(NavigationStack { ServiceEditor(service: plan) }.environmentObject(settings).environment(\.locale, settings.interfaceLocale), name: "中文-ChatGPT-未登录")
+        try await attach(NavigationStack { ServiceEditor(service: plan) }.environmentObject(settings).environment(\.locale, settings.interfaceLocale), name: "中文-ChatGPT-未登录")
         try await signIn(settings.chatGPT)
-        await attach(NavigationStack { ServiceEditor(service: plan) }.environmentObject(settings).environment(\.locale, settings.interfaceLocale).preferredColorScheme(.dark), name: "中文-ChatGPT-已登录")
+        try await attach(NavigationStack { ServiceEditor(service: plan) }.environmentObject(settings).environment(\.locale, settings.interfaceLocale).preferredColorScheme(.dark), name: "中文-ChatGPT-已登录")
         state.closeResult()
         // The pictures of the READMEs, in each README's language.
         let onboarded = UserDefaults.standard.object(forKey: "hasCompletedOnboarding")
@@ -1054,16 +1055,16 @@ final class InterfaceAndServiceTests: XCTestCase {
         settings.overlayFont = .atlanYuey(rounded: true)
         for (language, target) in [(InterfaceLanguage.simplifiedChinese, AppLanguage.chinese), (.english, .english), (.spanish, .spanish), (.japanese, .japanese), (.korean, .korean)] {
             settings.interfaceLanguage = language; settings.target = target
-            func picture(_ content: some View, _ name: String) async {
-                await attach(content.environmentObject(settings).environmentObject(state).environmentObject(state.history)
+            func picture(_ content: some View, _ name: String) async throws {
+                try await attach(content.environmentObject(settings).environmentObject(state).environmentObject(state.history)
                     .environment(\.locale, settings.interfaceLocale), name: "README-\(language.rawValue)-\(name)")
             }
             try settings.setChain([], for: .translation)
-            await picture(ContentView(), "home")
-            await picture(NavigationStack { OverlayFontView() }, "font")
-            await picture(NavigationStack { ServicePresetPicker() }, "providers")
+            try await picture(ContentView(), "home")
+            try await picture(NavigationStack { OverlayFontView() }, "font")
+            try await picture(NavigationStack { ServicePresetPicker() }, "providers")
             try settings.setChain([a.id, b.id], for: .translation)
-            await picture(NavigationStack { EngineSelectionView(profile: .translation) }, "order")
+            try await picture(NavigationStack { EngineSelectionView(profile: .translation) }, "order")
         }
         settings.overlayFont = .system
     }
@@ -1098,14 +1099,13 @@ final class InterfaceAndServiceTests: XCTestCase {
         return (image, blocks, translations)
     }
 
-    @discardableResult private func attach<Content: View>(_ content: Content, name: String, size: CGSize = CGSize(width: 390, height: 844)) async -> UIImage {
+    private var scene: UIWindowScene? { UIApplication.shared.connectedScenes.lazy.compactMap { $0 as? UIWindowScene }.first }
+
+    @discardableResult private func attach<Content: View>(_ content: Content, name: String, size: CGSize = CGSize(width: 390, height: 844)) async throws -> UIImage {
         // Hosting in a real window also captures List/Form/NavigationStack, whose
         // UIKit-backed views aren't drawn by SwiftUI's ImageRenderer.
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let previousWindow = scenes.flatMap(\.windows).first(where: \.isKeyWindow)
-        let window: UIWindow
-        if let scene = previousWindow?.windowScene ?? scenes.first { window = UIWindow(windowScene: scene) }
-        else { window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844)) }
+        let scene = try XCTUnwrap(scene), previousWindow = scene.keyWindow
+        let window = UIWindow(windowScene: scene)
         window.frame = CGRect(origin: .zero, size: size)
         let host = UIHostingController(rootView: content)
         window.rootViewController = host

@@ -611,8 +611,8 @@ private final class Counter: @unchecked Sendable {
 
 private final class MockURLProtocol: URLProtocol {
     private static let lock = NSLock()
-    private static var storedHandler: ((URLRequest) throws -> (Int, Data))?
-    private static var storedHeaders: [String: String] = [:]
+    nonisolated(unsafe) private static var storedHandler: ((URLRequest) throws -> (Int, Data))?
+    nonisolated(unsafe) private static var storedHeaders: [String: String] = [:]
     static var headers: [String: String] {
         get { lock.lock(); defer { lock.unlock() }; return storedHeaders }
         set { lock.lock(); defer { lock.unlock() }; storedHeaders = newValue }

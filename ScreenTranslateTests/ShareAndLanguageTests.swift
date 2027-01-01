@@ -11,7 +11,7 @@ final class ShareAndLanguageTests: XCTestCase {
         let image = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 80)).image { _ in }
         let item = NSExtensionItem()
         var provider: NSItemProvider? = NSItemProvider(item: try XCTUnwrap(image.pngData()) as NSData, typeIdentifier: UTType.png.identifier)
-        weak var retainedProvider = provider
+        weak let retainedProvider = provider
         item.attachments = [provider!]; provider = nil
         let loaded = try await SharedImageLoader.load(from: [item], consumesInput: true)
         XCTAssertNotNil(loaded.cgImage)
