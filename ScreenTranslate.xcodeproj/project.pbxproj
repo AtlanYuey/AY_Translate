@@ -401,7 +401,6 @@ C30000000000000000000006 = {isa = PBXTargetDependency; target = 1D480245301A3A6C
                 PRODUCT_NAME = "$(TARGET_NAME)";
                 SDKROOT = iphoneos;
                 SWIFT_VERSION = 6.0;
-                SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
                 TARGETED_DEVICE_FAMILY = "1,2";
                 TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ScreenTranslate.app/ScreenTranslate";
             };
@@ -420,7 +419,6 @@ C30000000000000000000006 = {isa = PBXTargetDependency; target = 1D480245301A3A6C
                 PRODUCT_NAME = "$(TARGET_NAME)";
                 SDKROOT = iphoneos;
                 SWIFT_VERSION = 6.0;
-                SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
                 TARGETED_DEVICE_FAMILY = "1,2";
                 TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ScreenTranslate.app/ScreenTranslate";
             };
