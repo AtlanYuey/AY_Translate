@@ -8,6 +8,8 @@ struct ProcessingServices {
     var vision: (UIImage, AppLanguage) async throws -> [RecognizedBlock]
     var aiOCR: (UIImage, [RecognizedBlock], AIServiceConfiguration, String) async throws -> OCRResult
     var aiTranslation: ([RecognizedBlock], AppLanguage, AppLanguage, AIServiceConfiguration, String) async throws -> [UUID: String]
+    /// Called while the image is still on its way: load what recognition needs.
+    var prepare: () -> Void = {}
     /// Local-only judgement: does this on-device reading look unreliable
     /// enough for a cloud recognizer to be worth asking?
     var needsAssist: (UIImage, [RecognizedBlock]) async -> Bool = { _, _ in false }
@@ -44,6 +46,7 @@ struct ProcessingServices {
             aiTranslation: { blocks, source, target, configuration, key in
                 try await client.translate(blocks, source: prompt(source), target: prompt(target: target), configuration: configuration, apiKey: key)
             },
+            prepare: { Task.detached(priority: .userInitiated) { _ = try? await TextLineReader.shared() } },
             needsAssist: { image, blocks in
                 // The cheap evidence (nothing read, hesitant or misread lines)
                 // needs no pixels; unread bubble text needs the bubbles.

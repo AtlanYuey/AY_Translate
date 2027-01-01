@@ -408,7 +408,7 @@ enum ScreenshotRendering {
         let size = CGSize(width: ceil(naturalSize.width * format.scale) / format.scale,
                           height: ceil(naturalSize.height * format.scale) / format.scale)
         let restorations = restorationImage(document.image).map {
-            restore($0, blocks: document.blocks.filter { $0.shouldOverlay(showUnchanged: showUnchanged) }, among: document.blocks)
+            restore($0, blocks: document.blocks, known: [:], prepared: [])
         } ?? [:]
         let layouts = textLayouts(for: document.blocks, canvasSize: size, textScale: textScale)
         return UIGraphicsImageRenderer(size: size, format: format).image { renderer in

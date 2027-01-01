@@ -93,6 +93,7 @@ final class AppState: ObservableObject {
         notice = nil
         presentsResult = true
         phase = .loading
+        services.prepare()
         diagnostics?.begin(id: id, target: settings.target.rawValue, stage: "importing")
     }
 

@@ -81,9 +81,7 @@ final class VisionCoreTests: XCTestCase {
                 // Readable body-size cases are regressions. Sub-16px text is a
                 // stress measurement; record every error instead of hiding it.
                 if sample.size >= 26 { XCTAssertFalse(actual.isEmpty, "Entire body-text region missing: \(sample.name), pass \(pass)") }
-                if #available(macOS 26.0, iOS 26.0, *) {
-                    XCTAssertEqual(actual, sample.text, "Transcript regression in \(sample.name), pass \(pass)")
-                }
+                XCTAssertEqual(actual, sample.text, "Transcript regression in \(sample.name), pass \(pass)")
             }
         }
         let folder = URL(fileURLWithPath: ProcessInfo.processInfo.environment["RUNNER_TEMP"] ?? NSTemporaryDirectory()).appendingPathComponent("vision-core")
@@ -102,7 +100,7 @@ final class VisionCoreTests: XCTestCase {
         return previous[b.count]
     }
 
-    func testShortVerticalRepliesWithNoPrimaryObservationAreRecovered() async throws {
+    func testShortVerticalRepliesAreRead() async throws {
         let context = try canvas()
         for (column, phrase) in ["はい", "いいえ", "どうぞ"].enumerated() {
             for (row, glyph) in phrase.enumerated() {
@@ -110,7 +108,7 @@ final class VisionCoreTests: XCTestCase {
             }
         }
         let image = try XCTUnwrap(context.makeImage())
-        let blocks = try await VisionTextRecognizer.supplementVerticalGaps(image, blocks: [], language: "ja", cpuOnly: true)
+        let blocks = try await VisionTextRecognizer.recognize(image, language: "ja")
         try record(image, blocks: blocks, name: "short-vertical-replies")
         for (column, phrase) in ["はい", "いいえ", "どうぞ"].enumerated() {
             let text = blocks.filter { abs($0.boundingBox.midX - CGFloat(195 + column * 200) / 900) < 0.06 }.map(\.original).joined()
@@ -159,75 +157,6 @@ final class VisionCoreTests: XCTestCase {
         XCTAssertFalse(blocks.contains { $0.flow == .vertical }, blocks.map(\.original).joined(separator: "\n"))
     }
 
-    func testNativeDocumentRecognitionReadsCompleteVerticalTextAndRecordsLatency() async throws {
-        guard #available(macOS 26.0, iOS 26.0, *) else { throw XCTSkip("The new native document engine requires macOS/iOS 26; legacy Vision is covered separately") }
-        let context = try canvas()
-        for (column, text) in ["これは何ですか", "一口だけ食べて", "とても甘いです"].enumerated() {
-            for (row, glyph) in text.enumerated() {
-                draw(String(glyph), x: CGFloat(640 - column * 44), y: CGFloat(180 + row * 34), font: "HiraginoSans-W3", size: 28, context: context)
-            }
-        }
-        let image = try XCTUnwrap(context.makeImage())
-        let start = ContinuousClock.now
-        let native = try await VisionTextRecognizer.readDocument(image, language: "ja")
-        let nativeTime = start.duration(to: .now)
-        let oldStart = ContinuousClock.now
-        let legacy = try await VisionTextRecognizer.recognizeLegacy(image, language: "ja")
-        let legacyTime = oldStart.duration(to: .now)
-        let text = native.map(\.original).joined().filter { !$0.isWhitespace }
-        for expected in ["これは何ですか", "一口だけ食べて", "とても甘いです"] { XCTAssertTrue(text.contains(expected), text) }
-        let warmStart = ContinuousClock.now
-        let warm = try await VisionTextRecognizer.readDocument(image, language: "ja", preferCPU: true)
-        let warmTime = warmStart.duration(to: .now)
-        XCTAssertEqual(warm.map(\.original), native.map(\.original))
-        XCTAssertTrue(native.contains { $0.flow == .vertical })
-        XCTAssertTrue(native.contains { !($0.sourceGlyphBoxes ?? []).isEmpty })
-        try record(image, blocks: native, name: "native-document-vertical")
-        print("Synthetic OCR comparison, native: \(nativeTime), legacy: \(legacyTime), native regions: \(native.count), legacy regions: \(legacy.count), native warm: \(warmTime)")
-    }
-
-    func testSupplementalCheckRecoversAMissingLowerLeftColumnWithoutDuplicatingTheRest() async throws {
-        let context = try canvas()
-        for (row, glyph) in "一口食べますか".enumerated() {
-            draw(String(glyph), x: 120, y: CGFloat(1000 + row * 34), font: "HiraginoSans-W6", size: 28, context: context)
-        }
-        let image = try XCTUnwrap(context.makeImage())
-        let recovered = try await VisionTextRecognizer.supplementVerticalGaps(image, blocks: [], language: "ja")
-        XCTAssertTrue(recovered.map(\.original).joined().contains("食べ"), recovered.map(\.original).joined())
-        let repeated = try await VisionTextRecognizer.supplementVerticalGaps(image, blocks: recovered, language: "ja")
-        XCTAssertEqual(repeated.map(\.id), recovered.map(\.id))
-        try record(image, blocks: recovered, name: "supplemental-lower-left")
-    }
-
-    func testSupplementalGeometryCanReadTextOnAGrayBubble() async throws {
-        let context = try canvas()
-        context.setFillColor(CGColor(gray: 0.70, alpha: 1))
-        context.fill(CGRect(x: 80, y: 280, width: 150, height: 360))
-        for (row, glyph) in "実はそうですね".enumerated() {
-            draw(String(glyph), x: 120, y: CGFloat(1000 + row * 34), font: "HiraginoSans-W6", size: 28, context: context)
-        }
-        let image = try XCTUnwrap(context.makeImage())
-        let recovered = try await VisionTextRecognizer.supplementVerticalGaps(image, blocks: [], language: "ja")
-        try record(image, blocks: recovered, name: "gray-bubble-supplement")
-        XCTAssertTrue(recovered.map(\.original).joined().contains("そうです"), recovered.map(\.original).joined())
-    }
-
-    func testBatchedSupplementCoversMoreThanSixIndependentBubbles() async throws {
-        let context = try canvas()
-        for column in 0..<8 {
-            for (row, glyph) in "これは何ですか".enumerated() {
-                draw(String(glyph), x: CGFloat(45 + column * 100), y: CGFloat(900 + row * 34), font: "HiraginoSans-W6", size: 28, context: context)
-            }
-        }
-        let image = try XCTUnwrap(context.makeImage())
-        let blocks = try await VisionTextRecognizer.supplementVerticalGaps(image, blocks: [], language: "ja")
-        try record(image, blocks: blocks, name: "eight-bubble-supplement")
-        XCTAssertEqual(blocks.count, 8)
-        XCTAssertTrue(blocks.allSatisfy { $0.original.contains("何ですか") }, blocks.map(\.original).joined(separator: " | "))
-        let repeated = try await VisionTextRecognizer.supplementVerticalGaps(image, blocks: blocks, language: "ja")
-        XCTAssertEqual(repeated.map(\.id), blocks.map(\.id))
-    }
-
     func testExtensionWorkingImagePreservesVerticalTextAndSmallPrint() async throws {
         let context = try canvas()
         for (column, text) in ["これは何ですか", "一口だけ食べて", "とても甘いです"].enumerated() {
@@ -252,7 +181,6 @@ final class VisionCoreTests: XCTestCase {
     }
 
     func testDenseVerticalBubblesWithRubyAreReadAcrossAllTiles() async throws {
-        guard #available(macOS 26.0, iOS 26.0, *) else { throw XCTSkip("Native document tiles require version 26") }
         let context = try canvas()
         for group in 0..<3 {
             for column in 0..<5 {

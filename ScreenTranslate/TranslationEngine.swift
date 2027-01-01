@@ -11,6 +11,9 @@ enum ScreenReader {
         guard let cgImage = upright.cgImage else { throw ScreenReadingError.invalidImage }
         let journal = ProcessingDiagnostics.shared
         let id = journal.currentID
+        // Drawing the result needs the memory next; the models load again in
+        // the time the next image takes to arrive.
+        defer { if ProcessingMemory.isExtension { Task { await TextLineReader.release() } } }
         return try await VisionTextRecognizer.recognize(cgImage, language: source.recognitionCode,
             resourcePolicy: { await MainActor.run { ProcessingMemory.ocrPolicy } },
             // Journal writes happen on the main actor; Vision must not wait for them.

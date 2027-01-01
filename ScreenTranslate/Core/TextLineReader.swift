@@ -1,0 +1,204 @@
+#if canImport(CoreML) && canImport(CoreGraphics)
+import CoreGraphics
+import CoreML
+import Foundation
+
+/// Finds and reads lines of Japanese and Chinese lettering with two small
+/// models that are part of the app (PP-OCRv6_manga, see NOTICE and
+/// tools/convert-text-models.py). On comic pages
+/// they read more exactly than the system's recognizer, in a fraction of the
+/// time and memory.
+nonisolated final class TextLineReader: Sendable {
+    private let detector: MLModel
+    private let recognizer: MLModel
+    private let vocabulary: [String]
+
+    private static let detectorSizes: [(height: Int, width: Int)] = [(960, 704), (704, 960), (960, 960), (1216, 576), (576, 1216)]
+    private static let lineHeight = 48, lineWidths = [160, 320, 480, 640, 960, 1280]
+
+    private init(detector: MLModel, recognizer: MLModel, vocabulary: [String]) {
+        self.detector = detector; self.recognizer = recognizer; self.vocabulary = vocabulary
+    }
+
+    // MARK: Loading
+
+    /// One reader per process, loaded on first use.
+    private actor Store {
+        private var task: Task<TextLineReader, Error>?
+        func reader() async throws -> TextLineReader {
+            let running = task ?? Task.detached(priority: .userInitiated) { try await TextLineReader.load() }
+            task = running
+            do { return try await running.value } catch { task = nil; throw error }
+        }
+        func release() { task = nil }
+    }
+    private static let store = Store()
+    static func shared() async throws -> TextLineReader { try await store.reader() }
+    static func release() async { await store.release() }
+
+    private static func load() async throws -> TextLineReader {
+        let configuration = MLModelConfiguration()
+        // Small enough for the processor cores. The Neural Engine would first
+        // spend seconds on preparing every input size after an installation,
+        // and both it and the graphics cores cost the Share extension memory.
+        configuration.computeUnits = .cpuOnly
+        async let detector = model("TextLineDetector", configuration)
+        async let recognizer = model("TextLineRecognizer", configuration)
+        guard let file = resource("TextLineVocabulary", "txt") else { throw CocoaError(.fileNoSuchFile) }
+        return try await TextLineReader(detector: detector, recognizer: recognizer, vocabulary: TextLineDecoding.vocabulary(Data(contentsOf: file)))
+    }
+
+    private static func model(_ name: String, _ configuration: MLModelConfiguration) async throws -> sending MLModel {
+        if let compiled = resource(name, "mlmodelc") { return try await MLModel.load(contentsOf: compiled, configuration: configuration) }
+        // The Swift package used for tests carries the models as they are.
+        guard let source = resource(name, "mlpackage") else { throw CocoaError(.fileNoSuchFile) }
+        return try await MLModel.load(contentsOf: MLModel.compileModel(at: source), configuration: configuration)
+    }
+
+    private static func resource(_ name: String, _ type: String) -> URL? {
+        #if SWIFT_PACKAGE
+        return Bundle.module.url(forResource: name, withExtension: type, subdirectory: "TextReader")
+        #else
+        // Only the app carries the models; its Share extension reads them there.
+        let main = Bundle.main
+        let app = main.bundleURL.pathExtension == "appex"
+            ? Bundle(url: main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()) ?? main : main
+        return app.url(forResource: name, withExtension: type)
+        #endif
+    }
+
+    // MARK: Reading
+
+    /// Lines found on a page, before they are read.
+    struct Findings: Sendable {
+        /// In page pixels, origin at the top left.
+        fileprivate let lines: [(crop: CGRect, lettering: CGRect)]
+        /// Most of the lettering runs from top to bottom.
+        let isVertical: Bool
+        var isEmpty: Bool { lines.isEmpty }
+    }
+
+    func find(in image: CGImage) async throws -> Findings {
+        let page = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        var lines: [(crop: CGRect, lettering: CGRect)] = []
+        for window in TextLineDecoding.windows(width: image.width, height: image.height) {
+            try Task.checkCancellation()
+            let ratio = window.height / window.width
+            guard let size = Self.detectorSizes.min(by: { abs(log(Double($0.height) / Double($0.width) / ratio)) < abs(log(Double($1.height) / Double($1.width) / ratio)) }),
+                  let input = Self.input(width: size.width, height: size.height, mean: (0.485, 0.456, 0.406), deviation: (0.229, 0.224, 0.225), draw: { context in
+                      guard let part = image.cropping(to: window) else { return }
+                      context.draw(part, in: CGRect(x: 0, y: 0, width: size.width, height: size.height))
+                  }) else { continue }
+            let output = try await detector.prediction(from: input)
+            guard let map = output.featureValue(for: "map")?.multiArrayValue else { continue }
+            let sx = window.width / CGFloat(size.width), sy = window.height / CGFloat(size.height)
+            func placed(_ r: CGRect) -> CGRect {
+                CGRect(x: window.minX + r.minX * sx, y: window.minY + r.minY * sy, width: r.width * sx, height: r.height * sy).intersection(page)
+            }
+            for area in TextLineDecoding.areas(MLShapedArray<Float>(converting: map).scalars, width: size.width, height: size.height) {
+                let crop = placed(area.grown(1.5)), lettering = placed(area.grown(1.1))
+                guard !crop.isNull, !lettering.isNull, min(crop.width, crop.height) >= 4 else { continue }
+                lines.append((crop.integral.intersection(page), lettering))
+            }
+        }
+        let vertical = lines.filter { $0.crop.height > $0.crop.width * 1.5 }.reduce(CGFloat(0)) { $0 + $1.crop.height / $1.crop.width }
+        let horizontal = lines.filter { $0.crop.width > $0.crop.height * 1.5 }.reduce(CGFloat(0)) { $0 + $1.crop.width / $1.crop.height }
+        return Findings(lines: lines, isVertical: vertical > horizontal)
+    }
+
+    /// Read the lines that were found, several at a time.
+    func read(_ findings: Findings, in image: CGImage, parallel: Int = 3) async throws -> [RecognizedBlock] {
+        try await withThrowingTaskGroup(of: RecognizedBlock?.self) { group in
+            var waiting = findings.lines[...], blocks: [RecognizedBlock] = []
+            func next() {
+                guard let line = waiting.popFirst() else { return }
+                group.addTask { try await self.read(line.crop, lettering: line.lettering, in: image) }
+            }
+            for _ in 0..<max(1, parallel) { next() }
+            while let block = try await group.next() {
+                if let block { blocks.append(block) }
+                try Task.checkCancellation()
+                next()
+            }
+            return blocks
+        }
+    }
+
+    private func read(_ crop: CGRect, lettering: CGRect, in image: CGImage) async throws -> RecognizedBlock? {
+        guard let part = image.cropping(to: crop) else { return nil }
+        // A column is turned on its side; the recognizer knows it that way.
+        let turned = part.height > part.width
+        let long = CGFloat(max(part.width, part.height)), short = CGFloat(min(part.width, part.height))
+        let wanted = max(16, Int((CGFloat(Self.lineHeight) * long / short).rounded()))
+        let width = Self.lineWidths.first { $0 >= wanted } ?? Self.lineWidths[Self.lineWidths.count - 1]
+        let used = min(wanted, width)
+        guard let input = Self.input(width: width, height: Self.lineHeight, mean: (0.5, 0.5, 0.5), deviation: (0.5, 0.5, 0.5), draw: { context in
+            let height = CGFloat(Self.lineHeight)
+            if turned {
+                context.translateBy(x: CGFloat(used), y: 0)
+                context.rotate(by: .pi / 2)
+                context.draw(part, in: CGRect(x: 0, y: 0, width: height, height: CGFloat(used)))
+            } else {
+                context.draw(part, in: CGRect(x: 0, y: 0, width: CGFloat(used), height: height))
+            }
+        }) else { return nil }
+        let output = try await recognizer.prediction(from: input)
+        guard let symbols = output.featureValue(for: "symbol")?.multiArrayValue, let scores = output.featureValue(for: "confidence")?.multiArrayValue else { return nil }
+        let line = TextLineDecoding.line(symbols: MLShapedArray<Int32>(converting: symbols).scalars.map(Int.init),
+                                         confidences: MLShapedArray<Float>(converting: scores).scalars, vocabulary: vocabulary)
+        let text = line.text.trimmingCharacters(in: .whitespaces)
+        let letters = text.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.count
+        // A single character is the easiest thing to see in a drawing.
+        guard line.confidence >= (letters <= 1 ? 0.9 : 0.6), !text.isEmpty else { return nil }
+        return block(text, line: line, lettering: lettering, crop: crop, turned: turned, share: Double(width) / Double(used), image: image)
+    }
+
+    private func block(_ text: String, line: TextLineDecoding.Line, lettering: CGRect, crop: CGRect, turned: Bool, share: Double, image: CGImage) -> RecognizedBlock {
+        let W = CGFloat(image.width), H = CGFloat(image.height)
+        func normalized(_ r: CGRect) -> CGRect { CGRect(x: r.minX / W, y: 1 - r.maxY / H, width: r.width / W, height: r.height / H) }
+        let count = CGFloat(max(1, text.filter { !$0.isWhitespace }.count))
+        let thickness = turned ? lettering.width : lettering.height, length = turned ? lettering.height : lettering.width
+        let cell = turned ? min(thickness, length / count) : thickness
+        let advance = min(thickness * 1.1, length / count)
+        let glyphs = line.positions.prefix(256).map { position -> CGRect in
+            let center = CGFloat(min(1, position * share)) * (turned ? crop.height : crop.width)
+            return normalized((turned
+                ? CGRect(x: lettering.minX, y: crop.minY + center - advance / 2, width: lettering.width, height: advance)
+                : CGRect(x: crop.minX + center - advance / 2, y: lettering.minY, width: advance, height: lettering.height)).intersection(lettering))
+        }.filter { $0.width > 0 && $0.height > 0 && $0.width.isFinite }
+        let vertical = turned && VerticalTextLayout.supports(text)
+        // Below about 0.8 a reading is a guess, which the rest of the app
+        // expects to see as less than one half.
+        return RecognizedBlock(id: UUID(), original: text, translation: text, boundingBox: normalized(lettering),
+            confidence: line.confidence < 0.8 ? line.confidence * 0.6 : line.confidence,
+            sourceLineHeight: (vertical ? cell : lettering.height) / H, flow: vertical ? .vertical : .horizontal,
+            sourceColumnWidth: vertical ? cell / W : nil, sourceGlyphBoxes: glyphs.isEmpty ? nil : glyphs)
+    }
+
+    /// Draw into a white bitmap and hand it over as blue, green and red planes.
+    private static func input(width: Int, height: Int, mean: (Float, Float, Float), deviation: (Float, Float, Float),
+                              draw: (CGContext) -> Void) -> MLDictionaryFeatureProvider? {
+        autoreleasepool {
+            var bytes = [UInt8](repeating: 255, count: width * height * 4)
+            let drawn = bytes.withUnsafeMutableBytes { buffer -> Bool in
+                guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
+                context.interpolationQuality = .high
+                draw(context)
+                return true
+            }
+            guard drawn, let array = try? MLMultiArray(shape: [1, 3, NSNumber(value: height), NSNumber(value: width)], dataType: .float32) else { return nil }
+            let count = width * height
+            array.withUnsafeMutableBufferPointer(ofType: Float.self) { target, _ in
+                bytes.withUnsafeBufferPointer { source in
+                    for (plane, (channel, mean, deviation)) in [(2, mean.0, deviation.0), (1, mean.1, deviation.1), (0, mean.2, deviation.2)].enumerated() {
+                        let scale = 1 / (255 * deviation), offset = mean / deviation
+                        for pixel in 0..<count { target[plane * count + pixel] = Float(source[pixel * 4 + channel]) * scale - offset }
+                    }
+                }
+            }
+            return try? MLDictionaryFeatureProvider(dictionary: ["x": array])
+        }
+    }
+}
+#endif

@@ -17,7 +17,7 @@ B20000000000000000000003 = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
 B20000000000000000000007 = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (Info.plist, ScreenTranslate.entitlements); target = 1D480245301A3A6C004AB49D;};
-B20000000000000000000008 = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (ScreenTranslateApp.swift, ContentView.swift, HistoryView.swift, OnboardingView.swift, TranslateScreenshotIntent.swift, ShortcutInstaller.swift, "Resources/TranslateScreen.shortcut", "Resources/Fonts/AtlanYueySansSC-SemiBold.ttf", "Resources/Fonts/AtlanYueySansRSC-SemiBold.ttf", "Assets.xcassets", Info.plist, ScreenTranslate.entitlements); target = B20000000000000000000005;};
+B20000000000000000000008 = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (ScreenTranslateApp.swift, ContentView.swift, HistoryView.swift, OnboardingView.swift, TranslateScreenshotIntent.swift, ShortcutInstaller.swift, "Resources/TranslateScreen.shortcut", "Resources/Fonts/AtlanYueySansSC-SemiBold.ttf", "Resources/Fonts/AtlanYueySansRSC-SemiBold.ttf", "Core/TextReader/TextLineDetector.mlpackage", "Core/TextReader/TextLineRecognizer.mlpackage", "Core/TextReader/TextLineVocabulary.txt", "Assets.xcassets", Info.plist, ScreenTranslate.entitlements); target = B20000000000000000000005;};
 B20000000000000000000009 = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (Info.plist, ScreenTranslateShare.entitlements); target = B20000000000000000000005;};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
@@ -253,6 +253,7 @@ C30000000000000000000006 = {isa = PBXTargetDependency; target = 1D480245301A3A6C
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
+				COREML_CODEGEN_LANGUAGE = None;
 				SDKROOT = iphoneos;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -310,6 +311,7 @@ C30000000000000000000006 = {isa = PBXTargetDependency; target = 1D480245301A3A6C
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
+				COREML_CODEGEN_LANGUAGE = None;
 				SDKROOT = iphoneos;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				VALIDATE_PRODUCT = YES;

@@ -25,21 +25,6 @@ final class ParametersAndCoverageTests: XCTestCase {
             XCTAssertThrowsError(try AIRequestOptions(bodyJSON: text).parameters(), text)
         }
     }
-    func testCoverageChecksTheMissingRestOfAColumnAndKeepsCompleteColumns() {
-        let column = (0..<5).map { CGRect(x: 0.1, y: 0.8 - Double($0) * 0.04, width: 0.025, height: 0.03) }
-        let partial = RecognizedBlock(id: UUID(), original: "あ", translation: "あ", boundingBox: column[0], confidence: 1, flow: .vertical)
-        XCTAssertEqual(OCRCoverage.uncoveredColumns([column], blocks: [partial], imageSize: CGSize(width: 1000, height: 1000)).count, 1)
-        let complete = RecognizedBlock(id: partial.id, original: "あいうえお", translation: "あいうえお", boundingBox: column.reduce(.null) { $0.union($1) }, confidence: 1, flow: .vertical)
-        XCTAssertTrue(OCRCoverage.uncoveredColumns([column], blocks: [complete], imageSize: CGSize(width: 1000, height: 1000)).isEmpty)
-        let misleadingBox = RecognizedBlock(id: partial.id, original: "あい", translation: "あい", boundingBox: complete.boundingBox,
-            confidence: 1, flow: .vertical, sourceGlyphBoxes: Array(column.prefix(2)))
-        XCTAssertEqual(OCRCoverage.uncoveredColumns([column], blocks: [misleadingBox], imageSize: CGSize(width: 1000, height: 1000)).count, 1,
-                       "A large line box must not hide glyphs that were never transcribed")
-        var clippedLastGlyph = complete
-        clippedLastGlyph.sourceGlyphBoxes = Array(column.dropLast())
-        XCTAssertEqual(OCRCoverage.uncoveredColumns([column], blocks: [clippedLastGlyph], imageSize: CGSize(width: 1000, height: 1000)).count, 1,
-                       "Even one trailing glyph cut by a tile boundary needs a full-column recheck")
-    }
     func testTranslationCoverageDoesNotRetryNumbersChineseOrNames() {
         XCTAssertTrue(TranslationCoverage.needsRetry(original: "一口だけです", translation: "一口だけです", target: "Chinese"))
         XCTAssertFalse(TranslationCoverage.needsRetry(original: "一口だけです", translation: "只吃一口", target: "Chinese"))

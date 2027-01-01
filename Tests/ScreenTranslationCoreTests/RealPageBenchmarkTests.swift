@@ -2,7 +2,6 @@
 import Foundation
 import CoreGraphics
 import ImageIO
-@preconcurrency import Vision
 import XCTest
 @testable import ScreenTranslationCore
 
@@ -32,11 +31,11 @@ final class RealPageBenchmarkTests: XCTestCase {
                 readings[name] = Reading(seconds: Double(time.seconds) + Double(time.attoseconds) / 1e18, lines: lines)
             }
             await measure("app") { try await VisionTextRecognizer.recognize(image, language: "ja").map(Self.line) }
-            if #available(macOS 26.0, *) {
-                await measure("document") { try await VisionTextRecognizer.readDocument(image, language: "ja", preferCPU: true).map(Self.line) }
-                await measure("new") { try await Self.readNew(image) }
-                await measure("old") { try Self.readOld(image) }
+            await measure("lines") {
+                let reader = try await TextLineReader.shared()
+                return try await reader.read(reader.find(in: image), in: image).map(Self.line)
             }
+            await measure("document") { try await VisionTextRecognizer.readDocument(image, language: "ja", preferCPU: true).map(Self.line) }
             results[file.deletingPathExtension().lastPathComponent] = readings
         }
         try JSONEncoder().encode(results).write(to: URL(fileURLWithPath: output))
@@ -49,34 +48,5 @@ final class RealPageBenchmarkTests: XCTestCase {
 
     /// Top-left based x0, y0, x1, y1.
     private static func corners(_ box: CGRect) -> [Double] { [box.minX, 1 - box.maxY, box.maxX, 1 - box.minY].map(Double.init) }
-
-    @available(macOS 26.0, *)
-    private static func readNew(_ image: CGImage) async throws -> [Line] {
-        var request = RecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = false
-        request.automaticallyDetectsLanguage = false
-        request.recognitionLanguages = [Locale.Language(identifier: "ja-JP")]
-        request.minimumTextHeightFraction = 0.0025
-        return try await request.perform(on: image).compactMap { observation in
-            guard let candidate = observation.topCandidates(1).first else { return nil }
-            let box = observation.boundingBox.cgRect
-            return Line(box: corners(box), text: candidate.string, vertical: box.height * CGFloat(image.height) > box.width * CGFloat(image.width) * 1.8, confidence: candidate.confidence)
-        }
-    }
-
-    private static func readOld(_ image: CGImage) throws -> [Line] {
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = false
-        request.recognitionLanguages = ["ja-JP"]
-        request.minimumTextHeight = 0.0025
-        try VNImageRequestHandler(cgImage: image).perform([request])
-        return (request.results ?? []).compactMap { observation in
-            guard let candidate = observation.topCandidates(1).first else { return nil }
-            let box = observation.boundingBox
-            return Line(box: corners(box), text: candidate.string, vertical: box.height * CGFloat(image.height) > box.width * CGFloat(image.width) * 1.8, confidence: candidate.confidence)
-        }
-    }
 }
 #endif

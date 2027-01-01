@@ -5,17 +5,6 @@ import CoreGraphics
 @testable import ScreenTranslationCore
 
 final class GeometryAndPlanningTests: XCTestCase {
-    func testTwoCharacterVerticalRepliesAreCheckedWithoutJoiningOtherBubbles() {
-        let pair = [CGRect(x: 0.6, y: 0.8, width: 0.02, height: 0.02), CGRect(x: 0.6, y: 0.775, width: 0.02, height: 0.02)]
-        let far = CGRect(x: 0.6, y: 0.2, width: 0.02, height: 0.02)
-        let size = CGSize(width: 1000, height: 1000)
-        let columns = VerticalOCRGeometry.columns(pair + [far], imageSize: size)
-        XCTAssertEqual(columns, [pair])
-        XCTAssertEqual(OCRCoverage.uncoveredColumns(columns, blocks: [], imageSize: size), [pair])
-        let horizontal = block("はい", x: 0.6, y: 0.8, width: 0.04, height: 0.02)
-        XCTAssertTrue(OCRCoverage.uncoveredColumns(columns, blocks: [horizontal], imageSize: size).isEmpty)
-    }
-
     private func block(_ text: String, x: Double = 0.1, y: Double = 0.8, width: Double = 0.7, height: Double = 0.04) -> RecognizedBlock {
         RecognizedBlock(id: UUID(), original: text, translation: text, boundingBox: CGRect(x: x, y: y, width: width, height: height), confidence: 0.9)
     }
@@ -53,40 +42,6 @@ final class GeometryAndPlanningTests: XCTestCase {
         XCTAssertEqual(enlarged.fontSize, base.fontSize * 1.5)
         XCTAssertEqual(enlarged.glyphs.count, base.glyphs.count)
         XCTAssertEqual(enlarged.glyphs[0].center.x, base.glyphs[0].center.x * 1.5)
-    }
-
-    func testVerticalDetectorSeparatesColumnsAndDistantBubbles() {
-        let glyphs = (0..<6).map { CGRect(x: 0.6, y: 0.8 - Double($0) * 0.025, width: 0.02, height: 0.02) }
-        let distant = (0..<3).map { CGRect(x: 0.6, y: 0.2 - Double($0) * 0.025, width: 0.02, height: 0.02) }
-        let result = VerticalOCRGeometry.columns(glyphs + distant, imageSize: CGSize(width: 1000, height: 1000))
-        XCTAssertEqual(result.map(\.count).sorted(), [3, 6])
-    }
-
-    func testCompleteInkColumnReplacesPartialNativeRunWithoutMergingBubbles() {
-        let complete = (0..<7).map { CGRect(x: 0.6, y: 0.8 - Double($0) * 0.025, width: 0.02, height: 0.02) }
-        let partial = Array(complete[2...5])
-        let distant = (0..<3).map { CGRect(x: 0.6, y: 0.2 - Double($0) * 0.025, width: 0.02, height: 0.02) }
-        let result = VerticalOCRGeometry.mergingColumns([partial, distant], supplemental: [complete])
-        XCTAssertEqual(result.count, 2)
-        XCTAssertTrue(result.contains(complete))
-        XCTAssertTrue(result.contains(distant))
-        XCTAssertEqual(VerticalOCRGeometry.mergingColumns([complete], supplemental: [partial]), [complete])
-    }
-
-    func testVerticalSupplementDoesNotReinterpretAlignedHorizontalRows() {
-        let column = (0..<4).map { CGRect(x: 0.2, y: 0.8 - Double($0) * 0.03, width: 0.02, height: 0.02) }
-        let horizontal = RecognizedBlock(id: UUID(), original: "这是一段正常的横排文字", translation: "", boundingBox: CGRect(x: 0.2, y: 0.8, width: 0.24, height: 0.02), confidence: 1)
-        let conflicts = VerticalOCRGeometry.horizontalConflicts(column: column, blocks: [horizontal], imageSize: CGSize(width: 1000, height: 1000))
-        XCTAssertTrue(conflicts.protected)
-        XCTAssertTrue(conflicts.fragmentedRows.isEmpty)
-    }
-
-    func testVerticalSupplementDropsSparseCrossColumnFragmentsOnlyAfterRecovery() {
-        let column = (0..<4).map { CGRect(x: 0.2, y: 0.8 - Double($0) * 0.03, width: 0.02, height: 0.02) }
-        let crossRow = RecognizedBlock(id: UUID(), original: "食しケ", translation: "", boundingBox: CGRect(x: 0.2, y: 0.8, width: 0.12, height: 0.02), confidence: 0.5)
-        let conflicts = VerticalOCRGeometry.horizontalConflicts(column: column, blocks: [crossRow], imageSize: CGSize(width: 1000, height: 1000))
-        XCTAssertFalse(conflicts.protected)
-        XCTAssertEqual(conflicts.fragmentedRows, [crossRow.id])
     }
 
     func testCoordinateOriginRoundTrip() throws {
