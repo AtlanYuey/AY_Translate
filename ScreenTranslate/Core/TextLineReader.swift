@@ -8,17 +8,14 @@ import Foundation
 /// tools/convert-text-models.py). On comic pages they read more exactly than
 /// the system's recognizer, in a fraction of the time.
 nonisolated final class TextLineReader: Sendable {
-    /// The asynchronous predictions may run side by side, although the class
-    /// itself is not marked as safe to share.
-    private struct Model: @unchecked Sendable { let core: MLModel }
-    private let detector: Model
-    private let recognizer: Model
+    private let detector: Library
+    private let recognizer: Library
     private let vocabulary: [String]
 
     private static let detectorSizes: [(height: Int, width: Int)] = [(960, 704), (704, 960), (960, 960), (1216, 576), (576, 1216)]
     private static let lineHeight = 48, lineWidths = [160, 320, 480, 640, 960, 1280]
 
-    private init(detector: Model, recognizer: Model, vocabulary: [String]) {
+    private init(detector: Library, recognizer: Library, vocabulary: [String]) {
         self.detector = detector; self.recognizer = recognizer; self.vocabulary = vocabulary
     }
 
@@ -39,23 +36,50 @@ nonisolated final class TextLineReader: Sendable {
     static func release() async { await store.release() }
 
     private static func load() async throws -> TextLineReader {
-        async let detector = model("TextLineDetector")
-        async let recognizer = model("TextLineRecognizer")
         guard let file = resource("TextLineVocabulary", "txt") else { throw CocoaError(.fileNoSuchFile) }
-        return try await TextLineReader(detector: detector, recognizer: recognizer, vocabulary: TextLineDecoding.vocabulary(Data(contentsOf: file)))
+        async let detector = compiled("TextLineDetector")
+        async let recognizer = compiled("TextLineRecognizer")
+        let reader = try await TextLineReader(detector: Library(detector), recognizer: Library(recognizer),
+                                              vocabulary: TextLineDecoding.vocabulary(Data(contentsOf: file)))
+        // Nearly every page needs the shorter lines.
+        for width in lineWidths.prefix(3) { Task.detached { _ = try? await reader.recognizer.function("w\(width)") } }
+        return reader
     }
 
-    private static func model(_ name: String) async throws -> Model {
-        let configuration = MLModelConfiguration()
-        // Small enough for the processor cores. The Neural Engine would first
-        // spend seconds on preparing every input size after an installation,
-        // and both it and the graphics cores cost the Share extension memory.
-        configuration.computeUnits = .cpuOnly
-        if let compiled = resource(name, "mlmodelc") { return Model(core: try await MLModel.load(contentsOf: compiled, configuration: configuration)) }
+    private static func compiled(_ name: String) async throws -> URL {
+        if let compiled = resource(name, "mlmodelc") { return compiled }
         // The Swift package used for tests carries the models as they are.
         guard let source = resource(name, "mlpackage") else { throw CocoaError(.fileNoSuchFile) }
-        let compiled = try await MLModel.compileModel(at: source)
-        return Model(core: try await MLModel.load(contentsOf: compiled, configuration: configuration))
+        return try await MLModel.compileModel(at: source)
+    }
+
+    /// The asynchronous predictions may run side by side, although the class
+    /// itself is not marked as safe to share.
+    private struct Model: @unchecked Sendable { let core: MLModel }
+
+    /// One model file. Every input size is a function with a fixed shape,
+    /// loaded when it is first needed: with flexible shapes Core ML stops the
+    /// process (see tools/convert-text-models.py).
+    private actor Library {
+        private let file: URL
+        private var functions: [String: Task<Model, Error>] = [:]
+        init(_ file: URL) { self.file = file }
+
+        func function(_ name: String) async throws -> Model {
+            let file = file
+            let task = functions[name] ?? Task.detached(priority: .userInitiated) {
+                let configuration = MLModelConfiguration()
+                // Small enough for the processor cores. The Neural Engine would
+                // first spend seconds on preparing every input size after an
+                // installation, and both it and the graphics cores cost the
+                // Share extension memory.
+                configuration.computeUnits = .cpuOnly
+                configuration.functionName = name
+                return Model(core: try await MLModel.load(contentsOf: file, configuration: configuration))
+            }
+            functions[name] = task
+            do { return try await task.value } catch { functions[name] = nil; throw error }
+        }
     }
 
     private static func resource(_ name: String, _ type: String) -> URL? {
@@ -97,7 +121,7 @@ nonisolated final class TextLineReader: Sendable {
                       guard let part = image.cropping(to: window) else { return }
                       context.draw(part, in: CGRect(x: 0, y: 0, width: size.width, height: size.height))
                   }) else { continue }
-            let output = try await detector.core.prediction(from: input)
+            let output = try await detector.function("h\(size.height)w\(size.width)").core.prediction(from: input)
             guard let map = output.featureValue(for: "map")?.multiArrayValue else { continue }
             let sx = window.width / CGFloat(size.width), sy = window.height / CGFloat(size.height)
             func placed(_ r: CGRect) -> CGRect {
@@ -150,7 +174,7 @@ nonisolated final class TextLineReader: Sendable {
                 context.draw(part, in: CGRect(x: 0, y: 0, width: CGFloat(used), height: height))
             }
         }) else { return nil }
-        let output = try await recognizer.core.prediction(from: input)
+        let output = try await recognizer.function("w\(width)").core.prediction(from: input)
         guard let symbols = output.featureValue(for: "symbol")?.multiArrayValue, let scores = output.featureValue(for: "confidence")?.multiArrayValue else { return nil }
         let line = TextLineDecoding.line(symbols: MLShapedArray<Int32>(converting: symbols).scalars.map(Int.init),
                                          confidences: MLShapedArray<Float>(converting: scores).scalars, vocabulary: vocabulary)

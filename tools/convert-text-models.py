@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """Turn the two PP-OCRv6_manga ONNX graphs into Core ML packages (FP16).
 
+Every input size is a function of its own with a fixed shape; the functions share
+one copy of the weights. A single model with flexible shapes is smaller, but the
+processor version of Core ML (BNNS) stops the whole process when it runs one of
+these two networks that way (seen on macOS 26, ARM and Intel; run check-text-models.py after any change).
+
 The recognizer ends in the best symbol and its probability per position, so the
 app never copies a 19,055-wide table out of the model.
 
@@ -8,19 +13,20 @@ app never copies a 19,055-wide table out of the model.
     python3 tools/convert-text-models.py <folder with manga_det.onnx and manga_rec.onnx> <output folder>
 """
 import sys
+import tempfile
 from pathlib import Path
 import coremltools as ct
 import numpy as np
 import onnx
 from coremltools.converters.mil import Builder as mb
-from coremltools.converters.mil.mil import get_new_symbol, types
+from coremltools.converters.mil.mil import types
 from onnx import numpy_helper
 
 DETECTOR_SIZES = [(960, 704), (704, 960), (960, 960), (1216, 576), (576, 1216)]
 RECOGNIZER_WIDTHS = [160, 320, 480, 640, 960, 1280]
 
 
-def convert(source: Path, shape, flexible, finish, outputs, description: str, target: Path, precision=ct.precision.FLOAT16, nodes=None):
+def convert(source: Path, shape, finish, outputs, target: Path):
     graph = onnx.load(str(source)).graph
     constants = {t.name: numpy_helper.to_array(t) for t in graph.initializer}
     source_name, result_name = graph.input[0].name, graph.output[0].name
@@ -40,7 +46,7 @@ def convert(source: Path, shape, flexible, finish, outputs, description: str, ta
                 return constants[name]
             return getattr(values.get(name), "val", None)
 
-        for node in list(graph.node)[:nodes]:
+        for node in graph.node:
             op, ins, out = node.op_type, list(node.input), node.output[0]
             a = {x.name: onnx.helper.get_attribute_value(x) for x in node.attribute}
 
@@ -127,36 +133,39 @@ def convert(source: Path, shape, flexible, finish, outputs, description: str, ta
                     values[out] = mb.expand_dims(x=data, axes=[1])
             else:
                 raise NotImplementedError(op)
-        return finish(values[result_name] if nodes is None else next(v for v in reversed(values.values()) if v.op is None or v.op.op_type != "const"))
+        return finish(values[result_name])
 
-    model = ct.convert(program, inputs=[ct.TensorType(name="x", shape=flexible, dtype=np.float32)],
-                       outputs=[ct.TensorType(name=name, dtype=kind) for name, kind in outputs], convert_to="mlprogram",
-                       minimum_deployment_target=ct.target.iOS18, compute_precision=precision, skip_model_load=True)
-    model.short_description = description
-    model.license = "Apache-2.0"
-    model.author = "PaddlePaddle; fine-tuned by Kellenok"
-    model.save(str(target))
+    ct.convert(program, inputs=[ct.TensorType(name="x", shape=shape, dtype=np.float32)],
+               outputs=[ct.TensorType(name=name, dtype=kind) for name, kind in outputs], convert_to="mlprogram",
+               minimum_deployment_target=ct.target.iOS18, compute_precision=ct.precision.FLOAT16, skip_model_load=True).save(str(target))
 
 
-def detector(source: Path, target: Path, sizes=DETECTOR_SIZES, finish=lambda y: mb.identity(x=y, name="map"), **options):
-    shapes = [[1, 3, h, w] for h, w in sizes]
-    convert(source / "manga_det.onnx", (1, 3, get_new_symbol(), get_new_symbol()) if len(shapes) > 1 else shapes[0],
-            ct.EnumeratedShapes(shapes, default=shapes[0]) if len(shapes) > 1 else shapes[0],
-            finish, [("map", np.float32)], "PP-OCRv6_manga text line detector", target, **options)
+def package(source: Path, shapes: dict, finish, outputs, description: str, target: Path):
+    """One package with a function per shape."""
+    with tempfile.TemporaryDirectory() as folder:
+        functions = ct.utils.MultiFunctionDescriptor()
+        for name, shape in shapes.items():
+            single = Path(folder) / (name + ".mlpackage")
+            convert(source, shape, finish, outputs, single)
+            functions.add_function(str(single), src_function_name="main", target_function_name=name)
+        functions.default_function_name = next(iter(shapes))
+        joined = Path(folder) / "joined.mlpackage"
+        ct.utils.save_multifunction(functions, str(joined))
+        model = ct.models.MLModel(str(joined), skip_model_load=True)
+        model.short_description = description
+        model.license = "Apache-2.0"
+        model.author = "PaddlePaddle; fine-tuned by Kellenok"
+        model.save(str(target))
 
 
-def recognizer(source: Path, target: Path, widths=RECOGNIZER_WIDTHS, finish=None, **options):
-    shapes = [[1, 3, 48, w] for w in widths]
-    def best(y):
-        return mb.reduce_argmax(x=y, axis=-1, keep_dims=False, name="symbol"), mb.reduce_max(x=y, axes=[-1], keep_dims=False, name="confidence")
-    convert(source / "manga_rec.onnx", (1, 3, 48, get_new_symbol()) if len(shapes) > 1 else shapes[0],
-            ct.EnumeratedShapes(shapes, default=shapes[min(1, len(shapes) - 1)]) if len(shapes) > 1 else shapes[0],
-            finish or best, [("map", np.float32)] if finish else [("symbol", np.int32), ("confidence", np.float32)],
-            "PP-OCRv6_manga text line recognizer", target, **options)
-
+DETECTOR = {f"h{h}w{w}": (1, 3, h, w) for h, w in DETECTOR_SIZES}
+RECOGNIZER = {f"w{w}": (1, 3, 48, w) for w in RECOGNIZER_WIDTHS}
 
 if __name__ == "__main__":
     source, output = Path(sys.argv[1]), Path(sys.argv[2])
     output.mkdir(parents=True, exist_ok=True)
-    detector(source, output / "TextLineDetector.mlpackage")
-    recognizer(source, output / "TextLineRecognizer.mlpackage")
+    package(source / "manga_det.onnx", DETECTOR, lambda y: mb.identity(x=y, name="map"), [("map", np.float32)],
+            "PP-OCRv6_manga text line detector", output / "TextLineDetector.mlpackage")
+    package(source / "manga_rec.onnx", RECOGNIZER,
+            lambda y: (mb.reduce_argmax(x=y, axis=-1, keep_dims=False, name="symbol"), mb.reduce_max(x=y, axes=[-1], keep_dims=False, name="confidence")),
+            [("symbol", np.int32), ("confidence", np.float32)], "PP-OCRv6_manga text line recognizer", output / "TextLineRecognizer.mlpackage")
