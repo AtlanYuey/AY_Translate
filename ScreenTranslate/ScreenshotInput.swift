@@ -57,7 +57,7 @@ enum ScreenshotInput {
         return result
     }
 
-    static func bounded(_ image: UIImage, maximumDimension: CGFloat = maximumDimension) throws -> UIImage {
+    nonisolated static func bounded(_ image: UIImage, maximumDimension: CGFloat = maximumDimension) throws -> UIImage {
         guard let cg = image.cgImage, image.size.width > 0, image.size.height > 0 else { throw SharedImageError.noImage }
         if image.imageOrientation == .up, max(cg.width, cg.height) <= Int(maximumDimension), cg.bitsPerComponent <= 8 { return image }
         let factor = min(image.scale, maximumDimension / max(image.size.width, image.size.height))

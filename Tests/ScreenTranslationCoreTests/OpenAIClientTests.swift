@@ -106,6 +106,70 @@ final class OpenAIClientTests: XCTestCase {
         String(decoding: try JSONSerialization.data(withJSONObject: ["translations": [["id": "0", "text": text]]]), as: UTF8.self)
     }
 
+    /// An answer as server events, a few characters at a time.
+    private func stream(_ text: String, finish: String? = "stop") throws -> Data {
+        var events = ""
+        func send(_ object: [String: Any]) throws { events += "data: " + String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self) + "\n\n" }
+        let characters = Array(text)
+        for start in stride(from: 0, to: characters.count, by: 3) {
+            try send(["choices": [["delta": ["content": String(characters[start..<min(start + 3, characters.count)])]]]])
+        }
+        if let finish { try send(["choices": [["delta": [String: String](), "finish_reason": finish]]]) }
+        try send(["choices": [Any](), "usage": ["prompt_tokens": 7, "completion_tokens": 5, "total_tokens": 20]])
+        return Data((events + "data: [DONE]\n\n").utf8)
+    }
+
+    func testAStreamedAnswerReportsEveryRegionAndACutOneIsNotAccepted() async throws {
+        let regions = [block("一"), block("二")]
+        let answer = #"{"translations":[{"id":"0","text":"a \"}] \\ b"},{"id":1,"text":"two"}]}"#
+        let arrivals = Arrivals(), meter = UsageMeter()
+        var service = client { request in
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
+            XCTAssertEqual(body["stream"] as? Bool, true)
+            return (200, try self.stream(answer))
+        }
+        let result = try await service.translate(regions, source: "Japanese", target: "English", configuration: configuration, apiKey: "", meter: meter) { arrivals.add($0, $1) }
+        XCTAssertEqual(result, [regions[0].id: #"a "}] \ b"#, regions[1].id: "two"])
+        XCTAssertEqual(arrivals.values, result)
+        XCTAssertEqual(meter.usage, AIUsage(input: 7, output: 13))
+        service = client { _ in (200, try self.stream(answer, finish: nil)) }
+        do { _ = try await service.translate(regions, source: "Japanese", target: "English", configuration: configuration, apiKey: "") { _, _ in }; XCTFail("A cut answer was accepted") }
+        catch { XCTAssertEqual(error as? AIServiceError, .transport) }
+    }
+
+    func testAServiceWithoutStreamingIsAskedAgainInOnePieceAndRemembered() async throws {
+        let region = block(), service = AIServiceConfiguration(baseURL: "https://plain.test/v1", model: "m")
+        var wishes: [Bool] = []
+        let client = client { request in
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
+            let streams = body["stream"] as? Bool == true
+            wishes.append(streams)
+            return streams ? (400, Data()) : (200, try self.response(self.translated(region)))
+        }
+        for _ in 0..<2 {
+            let result = try await client.translate([region], source: "English", target: "Spanish", configuration: service, apiKey: "") { _, _ in }
+            XCTAssertEqual(result[region.id], "Hola")
+        }
+        XCTAssertEqual(wishes, [true, false, false])
+    }
+
+    func testOneRequestReadsCorrectsTranslatesAndAddsMissedText() async throws {
+        func region(_ text: String, x: CGFloat) -> RecognizedBlock {
+            RecognizedBlock(id: UUID(), original: text, translation: text, boundingBox: CGRect(x: x, y: 0.5, width: 0.1, height: 0.3), confidence: 0.9, flow: .vertical)
+        }
+        let read = [region("正しい文", x: 0.1), region("間違った又", x: 0.3)], unread = region("", x: 0.5)
+        let answer = #"{"regions":[{"id":"0","t":"right"},{"id":"1","s":"間違った文","t":"wrong"},{"id":"2","box_2d":[200,500,500,600],"s":"えっ","t":"eh"},{"id":null,"box_2d":[0,800,100,900],"s":"見落とし","t":"missed"},{"id":null,"box_2d":[200,100,300,200],"s":"正しい","t":"again"}]}"#
+        let arrivals = Arrivals()
+        let service = client { _ in (200, try self.stream(answer)) }
+        let result = try await service.readAndTranslate(imageData: Data([1]), regions: read, unread: [unread], source: "Japanese", target: "English", configuration: configuration, apiKey: "") { arrivals.add($0, $1) }
+        // Only regions the device had read are placed before the whole answer is in.
+        XCTAssertEqual(arrivals.values, [read[0].id: "right", read[1].id: "wrong"])
+        XCTAssertEqual(result.blocks.map(\.original), ["正しい文", "間違った文", "えっ", "見落とし"])
+        XCTAssertEqual(result.blocks.map { result.translations?[$0.id] }, ["right", "wrong", "eh", "missed"])
+        XCTAssertEqual(result.blocks[1].boundingBox, read[1].boundingBox)
+        XCTAssertEqual(result.blocks[2].id, unread.id)
+    }
+
     func testReasoningModelsUseTheirSupportedTokenBudgetField() async throws {
         for model in ["gpt-5.1", "o3-mini", "openai/o4-mini"] {
             let region = block()
@@ -654,4 +718,11 @@ private final class RequestCounter: @unchecked Sendable {
     private var count = 0
     var value: Int { lock.lock(); defer { lock.unlock() }; return count }
     func increment() { lock.lock(); defer { lock.unlock() }; count += 1 }
+}
+
+private final class Arrivals: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: [UUID: String] = [:]
+    var values: [UUID: String] { lock.withLock { stored } }
+    func add(_ id: UUID, _ text: String) { lock.withLock { stored[id] = text } }
 }

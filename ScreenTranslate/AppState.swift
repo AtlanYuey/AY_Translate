@@ -57,6 +57,8 @@ final class AppState: ObservableObject {
     /// The answer to "use AI for this image?", kept while the image is open.
     private var assistDecision: (image: UIImage, useAI: Bool)?
     private var speculativeTask: Task<[String: String], Never>?
+    private var arrivedTranslations: [UUID: String] = [:]
+    private var drawTask: Task<Void, Never>?
     private var startedAt = ContinuousClock.now
     private var translationStartedAt = ContinuousClock.now
     @Published private(set) var recognitionSeconds: Double = 0
@@ -208,28 +210,45 @@ final class AppState: ObservableObject {
                         }
                     }
                     if useCloud {
-                        // The cloud recognizer usually confirms most of what the
-                        // device read. Translate that text meanwhile; afterwards
-                        // only what the recognizer changed or added is translated.
-                        if let first = translationSteps.first, !local.isEmpty, source == .automatic || source != target {
-                            let paragraphs = TranslationPlanner.paragraphs(local)
-                            let task = Task { [weak self] () -> [String: String] in
-                                await self?.earlyTranslations(paragraphs, source: source, target: target, step: first) ?? [:]
-                            }
-                            early = task
-                            speculativeTask = task
-                        }
                         if assistOnDemand { diagnostics?.event("assist_ai") }
-                        result = try await cloudRecognition(image, source: source, anchors: local, steps: ocrSteps)
+                        // Nothing to translate ahead when there is nothing to
+                        // translate, or when this image has been read before.
+                        let first = (source == .automatic || source != target) && cachedReading(image, source: source, steps: ocrSteps) == nil ? translationSteps.first : nil
+                        if let first, first.service.consentID == ocrSteps[0].service.consentID,
+                           services.aiReadAndTranslate != nil {
+                            // The same service does both jobs: one request
+                            // instead of two, answered region by region.
+                            result = try await combinedReading(image, source: source, target: target, anchors: local, steps: ocrSteps, processID: processID)
+                        } else {
+                            // The cloud recognizer usually confirms most of what the
+                            // device read. Translate that text meanwhile; afterwards
+                            // only what the recognizer changed or added is translated.
+                            if let first, !local.isEmpty {
+                                let paragraphs = TranslationPlanner.paragraphs(local)
+                                let task = Task { [weak self] () -> [String: String] in
+                                    await self?.earlyTranslations(paragraphs, source: source, target: target, step: first) ?? [:]
+                                }
+                                early = task
+                                speculativeTask = task
+                            }
+                            result = try await cloudRecognition(image, source: source, anchors: local, steps: ocrSteps)
+                        }
                     } else if let localFailure { throw localFailure }
                     else { result = OCRResult(blocks: local) }
                 }
                 guard isActive(processID) else { return }
                 guard !result.blocks.isEmpty else { throw ScreenReadingError.noText }
-                recognitionSeconds = seconds(since: startedAt)
-                translationStartedAt = .now
+                // One request did both jobs: its time counts as translation,
+                // and its regions are whole paragraphs already.
+                if recognitionSeconds == 0 {
+                    recognitionSeconds = seconds(since: startedAt)
+                    translationStartedAt = .now
+                }
                 diagnostics?.stage("translating")
-                let blocks = TranslationPlanner.paragraphs(result.blocks)
+                var blocks = result.translations == nil ? TranslationPlanner.paragraphs(result.blocks) : result.blocks
+                for index in blocks.indices {
+                    if let text = result.translations?[blocks[index].id] { blocks[index].translation = text }
+                }
                 if let text = result.notice { appendNotice(text) }
                 document = TranslationDocument(id: processID, image: image, blocks: blocks, source: source, target: target, createdAt: Date())
                 totalBlockCount = blocks.count
@@ -240,17 +259,19 @@ final class AppState: ObservableObject {
                     beginAppleTranslation(processID: processID, blocks: blocks, candidates: Set(blocks.map(\.id)), source: source, target: target)
                 } else {
                     phase = .translating
-                    var translations: [UUID: String] = [:]
+                    var translations = result.translations ?? [:]
                     if let early {
                         let known = await early.value
                         for block in blocks { if let text = known[block.original] { translations[block.id] = text } }
+                        guard isActive(processID) else { return }
+                        show(translations, processID: processID)
                     }
                     var remaining = blocks.filter { translations[$0.id]?.isEmpty != false }
                     var lastFailure: AIServiceError?
                     for (index, step) in translationSteps.enumerated() {
                         if remaining.isEmpty { break }
                         do {
-                            let part = try await cloudTranslation(remaining, source: source, target: target, step: step)
+                            let part = try await cloudTranslation(remaining, source: source, target: target, step: step, arrived: arrival(processID))
                             translations.merge(part) { _, new in new }
                         } catch let partial as PartialTranslationError {
                             // Keep every verified region; the next service (or
@@ -341,15 +362,56 @@ final class AppState: ObservableObject {
         Task { [settings] in await settings.refreshPrice(forService: id) }
     }
 
+    private func cachedReading(_ image: UIImage, source: AppLanguage, steps: [ServiceStep]) -> OCRResult? {
+        let identity = steps.map(\.service.consentID).joined(separator: "\n\n")
+        guard let cache = cloudCache, cache.image === image, cache.source == source, cache.service == identity else { return nil }
+        return cache.result
+    }
+
+    /// Read and translate with one request. The device's own reading is shown
+    /// from the start, so every region can appear as soon as it is answered.
+    private func combinedReading(_ image: UIImage, source: AppLanguage, target: AppLanguage, anchors: [RecognizedBlock], steps: [ServiceStep], processID: UUID) async throws -> OCRResult {
+        let step = steps[0]
+        let paragraphs = TranslationPlanner.paragraphs(anchors)
+        recognitionSeconds = seconds(since: startedAt)
+        translationStartedAt = .now
+        if !paragraphs.isEmpty {
+            document = TranslationDocument(id: processID, image: image, blocks: paragraphs, source: source, target: target, createdAt: Date())
+            totalBlockCount = paragraphs.count
+            phase = .translating
+        }
+        let meter = UsageMeter()
+        do {
+            diagnostics?.event("ai_read_translate_begin")
+            defer { record(meter.usage, step: step, job: .translation) }
+            let key = try await credential(step)
+            guard let request = services.aiReadAndTranslate else { throw AIServiceError.invalidResponse }
+            let result = try await request(image, paragraphs, source, target, step.service.configuration, key, meter, arrival(processID))
+            try Task.checkCancellation()
+            diagnostics?.event("ai_read_translate_completed")
+            // Another target language needs only the reading.
+            var reading = result
+            reading.translations = [:]
+            cloudCache = (image, source, steps.map(\.service.consentID).joined(separator: "\n\n"), reading)
+            return result
+        } catch {
+            try Task.checkCancellation()
+            // The next service of the order reads the picture; without one
+            // the device's reading stands, and the translation order follows.
+            return try await cloudRecognition(image, source: source, anchors: anchors, steps: steps, firstFailure: error)
+        }
+    }
+
     /// Try the recognition order. A successful reading of this image is kept
     /// for later retries; when every service fails the local anchors remain.
-    private func cloudRecognition(_ image: UIImage, source: AppLanguage, anchors: [RecognizedBlock], steps: [ServiceStep]) async throws -> OCRResult {
+    private func cloudRecognition(_ image: UIImage, source: AppLanguage, anchors: [RecognizedBlock], steps: [ServiceStep], firstFailure: Error? = nil) async throws -> OCRResult {
         let identity = steps.map(\.service.consentID).joined(separator: "\n\n")
-        if let cache = cloudCache, cache.image === image, cache.source == source, cache.service == identity { return cache.result }
+        if let cached = cachedReading(image, source: source, steps: steps) { return cached }
         var failure = AIServiceError.invalidResponse
         var lastError: Error = AIServiceError.invalidResponse
         for (index, step) in steps.enumerated() {
             do {
+                if index == 0, let firstFailure { throw firstFailure }
                 diagnostics?.event("ai_ocr_begin")
                 let recognized = try await services.aiOCR(image, anchors, step.service.configuration, try await credential(step))
                 diagnostics?.event("ai_ocr_completed")
@@ -364,7 +426,11 @@ final class AppState: ObservableObject {
                 diagnostics?.recordOCRFallback(failure.diagnosticCode)
             }
         }
-        guard !anchors.isEmpty else { throw lastError }
+        return try fallback(to: anchors, after: failure, error: lastError)
+    }
+
+    private func fallback(to anchors: [RecognizedBlock], after failure: AIServiceError, error: Error) throws -> OCRResult {
+        guard !anchors.isEmpty else { throw error }
         fallbackMessage = AppLocalization.formatted("Switched to %@.", settings.text("Apple Vision · Free"), language: settings.interfaceLanguage)
         let message = AppLocalization.text("AI OCR failed; this result uses local Apple Vision.")
             + "\n" + AppLocalization.text(failure.localizedDescription)
@@ -372,12 +438,36 @@ final class AppState: ObservableObject {
         return OCRResult(blocks: anchors, notice: message)
     }
 
-    private func cloudTranslation(_ blocks: [RecognizedBlock], source: AppLanguage, target: AppLanguage, step: ServiceStep) async throws -> [UUID: String] {
+    /// Hand finished regions of a running request to the screen.
+    private func arrival(_ processID: UUID) -> ProcessingServices.Arrival {
+        { [weak self] id, text in _ = Task { @MainActor in self?.show([id: text], processID: processID) } }
+    }
+
+    /// Put translations on the page while others are still being made. Several
+    /// that arrive together are drawn together.
+    private func show(_ translations: [UUID: String], processID: UUID) {
+        guard activeProcessID == processID, phase == .translating, !translations.isEmpty else { return }
+        arrivedTranslations.merge(translations) { _, new in new }
+        guard drawTask == nil else { return }
+        drawTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(80))
+            guard let self, !Task.isCancelled else { return }
+            drawTask = nil
+            guard activeProcessID == processID, phase == .translating, var current = document else { return }
+            for index in current.blocks.indices {
+                if let text = arrivedTranslations[current.blocks[index].id], !text.isEmpty { current.blocks[index].translation = text }
+            }
+            translatedBlockCount = current.blocks.filter { arrivedTranslations[$0.id] != nil }.count
+            document = current
+        }
+    }
+
+    private func cloudTranslation(_ blocks: [RecognizedBlock], source: AppLanguage, target: AppLanguage, step: ServiceStep, arrived: @escaping ProcessingServices.Arrival = { _, _ in }) async throws -> [UUID: String] {
         let key = try await credential(step)
         let meter = UsageMeter()
         defer { record(meter.usage, step: step, job: .translation) }
         if let metered = services.aiTranslationMetered {
-            return try await metered(blocks, source, target, step.service.configuration, key, meter)
+            return try await metered(blocks, source, target, step.service.configuration, key, meter, arrived)
         }
         return try await services.aiTranslation(blocks, source, target, step.service.configuration, key)
     }
@@ -620,6 +710,9 @@ final class AppState: ObservableObject {
         processingTask = nil
         speculativeTask?.cancel()
         speculativeTask = nil
+        drawTask?.cancel()
+        drawTask = nil
+        arrivedTranslations = [:]
         translationConfiguration = nil
         appleRequestID = nil
         pendingAppleIDs = []

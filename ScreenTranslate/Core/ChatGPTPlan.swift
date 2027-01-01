@@ -225,6 +225,14 @@ nonisolated extension ChatGPTPlan {
         ]]
     }
 
+    /// The text one line of the stream adds to the answer.
+    static func addition(in line: Data) -> String? {
+        struct Event: Decodable { let type: String; let delta: String? }
+        guard line.starts(with: Data("data:".utf8)), let event = try? JSONDecoder().decode(Event.self, from: Data(line.dropFirst(5))),
+              event.type == "response.output_text.delta" else { return nil }
+        return event.delta
+    }
+
     /// The finished answer in a complete event stream.
     static func answer(in stream: Data, meter: UsageMeter?) throws -> String {
         struct Part: Decodable { let type: String?; let text: String? }

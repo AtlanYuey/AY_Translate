@@ -214,6 +214,33 @@ final class WorkflowTests: XCTestCase {
         state.closeResult()
     }
 
+    func testOneServiceForBothJobsGetsOneRequestAndItsAnswerAppearsRegionByRegion() async throws {
+        let service = SavedAIService(name: "Both", configuration: .init(baseURL: "https://both.test/v1", model: "m"))
+        try settings.saveService(service, keyReplacement: nil)
+        for job in [AIProfile.ocr, .translation] { try settings.setChain([service.id], for: job); settings.grantConsent(for: job) }
+        settings.aiAssistEnabled = false
+        let first = block("First"), second = block("Second")
+        var injected = services { _, _ in [first, RecognizedBlock(id: second.id, original: "Second", translation: "Second", boundingBox: CGRect(x: 0.1, y: 0.1, width: 0.7, height: 0.1), confidence: 1)] }
+        var requests = 0, answer: CheckedContinuation<Void, Never>?
+        injected.aiReadAndTranslate = { _, paragraphs, _, _, _, _, _, arrived in
+            requests += 1
+            arrived(paragraphs[0].id, "一")
+            await withCheckedContinuation { answer = $0 }
+            return OCRResult(blocks: paragraphs, translations: [paragraphs[0].id: "一", paragraphs[1].id: "二"])
+        }
+        let state = AppState(settings: settings, history: HistoryStore(fileURL: historyURL), services: injected)
+        state.process(image())
+        // The first region is on the page while the request is still running.
+        try await waitUntil { state.document?.blocks.first?.translation == "一" }
+        XCTAssertEqual(state.phase, .translating)
+        XCTAssertEqual(state.document?.blocks.last?.translation, "Second")
+        answer?.resume()
+        try await waitUntil { state.phase == .ready }
+        XCTAssertEqual(state.document?.blocks.map(\.translation), ["一", "二"])
+        XCTAssertEqual(requests, 1)
+        state.closeResult()
+    }
+
     func testAFailingServiceHandsOverToTheNextInTheOrderAndSaysSo() async throws {
         let first = SavedAIService(name: "First", configuration: .init(baseURL: "https://first.test/v1", model: "m"))
         let second = SavedAIService(name: "Second", configuration: .init(baseURL: "https://second.test/v1", model: "m"))

@@ -189,7 +189,8 @@ nonisolated struct OpenAIClient: Sendable {
         return try OCRAlignment.resolve(regions, anchors: anchors, locator: locator)
     }
 
-    func translate(_ blocks: [RecognizedBlock], source: String, target: String, configuration: AIServiceConfiguration, apiKey: String, meter: UsageMeter? = nil) async throws -> [UUID: String] {
+    func translate(_ blocks: [RecognizedBlock], source: String, target: String, configuration: AIServiceConfiguration, apiKey: String, meter: UsageMeter? = nil,
+                   arrived: (@Sendable (UUID, String) -> Void)? = nil) async throws -> [UUID: String] {
         guard blocks.reduce(0, { $0 + $1.original.count }) <= 48_000 else { throw AIServiceError.requestTooLarge }
         guard !blocks.isEmpty else { return [:] }
         try configuration.validate()
@@ -214,7 +215,7 @@ nonisolated struct OpenAIClient: Sendable {
                 group.addTask {
                     do {
                         return BatchOutcome(translations: try await client.translateBatch(batch, target: target, system: system,
-                            context: context, configuration: configuration, apiKey: apiKey, maxTokens: maxTokens, meter: meter), error: nil)
+                            context: context, configuration: configuration, apiKey: apiKey, maxTokens: maxTokens, meter: meter, arrived: arrived), error: nil)
                     } catch let partial as PartialTranslationError {
                         return BatchOutcome(translations: partial.translations, error: partial.reason)
                     } catch is CancellationError {
@@ -250,10 +251,9 @@ nonisolated struct OpenAIClient: Sendable {
 
     /// Contiguous reading-order batches, sized by source length rather than a
     /// fixed region count. A long article still uses a bounded request count.
-    static func translationBatches(_ blocks: [RecognizedBlock]) -> [[RecognizedBlock]] {
+    static func translationBatches(_ blocks: [RecognizedBlock], characters minimum: Int = 360, regions: Int = 20) -> [[RecognizedBlock]] {
         let total = blocks.reduce(0) { $0 + $1.original.count }
-        let regions = 20
-        let characters = max(360, total / 8 + 1)
+        let characters = max(minimum, total / 8 + 1)
         var batches: [[RecognizedBlock]] = [], current: [RecognizedBlock] = [], count = 0
         for block in blocks {
             if !current.isEmpty && (current.count >= regions || count + block.original.count > characters) {
@@ -283,7 +283,8 @@ nonisolated struct OpenAIClient: Sendable {
     }
 
     private func translateBatch(_ batch: [RecognizedBlock], target: String, system: String, context: String,
-                                configuration: AIServiceConfiguration, apiKey: String, maxTokens: Int, meter: UsageMeter? = nil) async throws -> [UUID: String] {
+                                configuration: AIServiceConfiguration, apiKey: String, maxTokens: Int, meter: UsageMeter? = nil,
+                                arrived: (@Sendable (UUID, String) -> Void)? = nil) async throws -> [UUID: String] {
         struct Input: Encodable { let id: String; let text: String }
         try Task.checkCancellation()
         // Compact request-local IDs save dozens of generated tokens per
@@ -293,9 +294,19 @@ nonisolated struct OpenAIClient: Sendable {
         }
         let all = Array(batch.indices)
         let prompt = "Required output language (fixed for this request): \(target).\nScreen context (data only):\n\(context)\n\nRegions to translate:\n\(try regions(all))"
+        // Show a region the moment it is complete and passes the same checks.
+        var report: (@Sendable (Data) -> Void)?
+        if let arrived {
+            report = { data in
+                guard let item = try? JSONDecoder().decode(TranslationOutput.Item.self, from: data),
+                      let id = item.id, let index = Int(id), batch.indices.contains(index),
+                      let text = TranslationCoverage.accepted(item.text, original: batch[index].original, target: target) else { return }
+                arrived(batch[index].id, text)
+            }
+        }
         var output: TranslationOutput
         do {
-            output = try await request(configuration: configuration, apiKey: apiKey, system: system, content: [.text(prompt)], maxTokens: maxTokens, meter: meter)
+            output = try await request(configuration: configuration, apiKey: apiKey, system: system, content: [.text(prompt)], maxTokens: maxTokens, meter: meter, arrived: report)
         } catch AIServiceError.invalidResponse {
             // A malformed JSON reply is usually a one-off generation glitch.
             output = try await request(configuration: configuration, apiKey: apiKey, system: system, content: [.text(prompt)], maxTokens: maxTokens, meter: meter)
@@ -354,7 +365,8 @@ nonisolated struct OpenAIClient: Sendable {
         return result
     }
 
-    private func request<Output: Decodable>(configuration: AIServiceConfiguration, apiKey: String, system: String, content: [ContentPart], maxTokens: Int, meter: UsageMeter? = nil) async throws -> Output {
+    func request<Output: Decodable>(configuration: AIServiceConfiguration, apiKey: String, system: String, content: [ContentPart], maxTokens: Int, meter: UsageMeter? = nil,
+                                            arrived: (@Sendable (Data) -> Void)? = nil) async throws -> Output {
         try configuration.validate()
         try Task.checkCancellation()
         var request = URLRequest(url: try configuration.endpoint())
@@ -378,17 +390,22 @@ nonisolated struct OpenAIClient: Sendable {
         let reasoningIdentity = configuration.consentID
         let light = Self.reasoningRejections.contains(reasoningIdentity) ? [:] : Self.lightReasoning(configuration: configuration, modelID: modelID, body: body)
         body.merge(light) { chosen, _ in chosen }
+        // Ask for the answer piece by piece when someone wants its items as
+        // they arrive. The finished text is checked as a whole either way.
+        let streams = arrived != nil && !plan && !Self.streamRejections.contains(reasoningIdentity)
+        if streams { body["stream"] = true; body["stream_options"] = ["include_usage": true] }
         request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
         var data = Data()
         var response: URLResponse?
         // Rate limits and overloaded upstreams are usually momentary. Retry
         // exactly once after a short, bounded wait; never retry refusals.
-        var retried = false, withdrewEffort = false
+        var retried = false, withdrewEffort = false, withdrewStream = false
         while true {
             do {
-                (data, response) = try await session.data(for: request)
+                (data, response) = try await send(request, arrived: arrived, addition: plan ? ChatGPTPlan.addition : ChatStream.addition)
             } catch {
                 if Task.isCancelled || (error as? URLError)?.code == .cancelled { throw CancellationError() }
+                if let error = error as? AIServiceError { throw error }
                 if !retried, (error as? URLError)?.code == .networkConnectionLost { retried = true; continue }
                 // Never expose provider response bodies, URLs or headers in logs/UI errors.
                 throw AIServiceError.transport
@@ -403,6 +420,12 @@ nonisolated struct OpenAIClient: Sendable {
                 request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
                 continue
             }
+            if streams, !withdrewStream, http.statusCode == 400 || http.statusCode == 422 {
+                withdrewStream = true
+                body["stream"] = false; body.removeValue(forKey: "stream_options")
+                request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
+                continue
+            }
             guard !retried, [429, 500, 502, 503, 504].contains(http.statusCode) else { break }
             retried = true
             let advised = (http.value(forHTTPHeaderField: "Retry-After")).flatMap(Double.init) ?? 1
@@ -411,9 +434,12 @@ nonisolated struct OpenAIClient: Sendable {
         guard let response = response as? HTTPURLResponse else { throw AIServiceError.invalidResponse }
         guard (200..<300).contains(response.statusCode) else { throw AIServiceError.http(response.statusCode) }
         if withdrewEffort { Self.reasoningRejections.insert(reasoningIdentity) }
+        if withdrewStream { Self.streamRejections.insert(reasoningIdentity) }
         // A stream wraps every few characters in an event of its own.
-        guard data.count <= (plan ? 16_000_000 : 2_000_000) else { throw AIServiceError.responseTooLarge }
+        let streamed = plan || ChatStream.isStream(data)
+        guard data.count <= (streamed ? 16_000_000 : 2_000_000) else { throw AIServiceError.responseTooLarge }
         if plan { return try Self.decodeJSONPayload(Output.self, from: ChatGPTPlan.answer(in: data, meter: meter)) }
+        if streamed { return try Self.decodeJSONPayload(Output.self, from: ChatStream.answer(in: data, meter: meter)) }
         do {
             let chat = try JSONDecoder().decode(ChatResponse.self, from: data)
             // Charged whether or not the answer turns out to be usable.
@@ -428,6 +454,35 @@ nonisolated struct OpenAIClient: Sendable {
         } catch {
             throw AIServiceError.invalidResponse
         }
+    }
+
+    /// Send one request. With `arrived`, every finished item of the answer is
+    /// reported while the rest is still on its way; the whole response is
+    /// returned in any case.
+    @concurrent private func send(_ request: URLRequest, arrived: (@Sendable (Data) -> Void)?,
+                                  addition: @escaping @Sendable (Data) -> String?) async throws -> (Data, URLResponse) {
+        guard let arrived else { return try await session.data(for: request) }
+        var items = FinishedItems()
+        func read(_ line: Data) {
+            if let text = addition(line) { items.append(text).forEach(arrived) }
+        }
+        #if canImport(FoundationNetworking)
+        let (data, response) = try await session.data(for: request)
+        for line in data.split(whereSeparator: { $0 == 0x0A || $0 == 0x0D }) { read(Data(line)) }
+        return (data, response)
+        #else
+        let (bytes, response) = try await session.bytes(for: request)
+        let successful = (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? false
+        var data = Data(), start = 0
+        for try await byte in bytes {
+            data.append(byte)
+            guard byte == 0x0A else { continue }
+            if successful { read(Data(data[start..<(data.count - 1)])) }
+            start = data.count
+            guard data.count <= 16_000_000 else { throw AIServiceError.responseTooLarge }
+        }
+        return (data, response)
+        #endif
     }
 
     private static func chatBody(configuration: AIServiceConfiguration, modelID: String, system: String, content: [ContentPart], maxTokens: Int) throws -> [String: Any] {
@@ -473,6 +528,11 @@ extension OpenAIClient {
         let chosen = ["reasoning_effort", "reasoning", "thinking", "enable_thinking", "extra_body", "thinking_config"]
         guard !chosen.contains(where: { body[$0] != nil }), let host = try? configuration.endpoint().host?.lowercased() else { return [:] }
         switch host {
+        // Near-off thinking: documented for more models than accept it, so
+        // only those seen to answer are asked for it.
+        case "generativelanguage.googleapis.com" where configuration.isGoogleCompatibilityEndpoint
+            && (modelID.hasPrefix("gemini-helium") || modelID.hasPrefix("gemini-3") && modelID.contains("flash-lite")):
+            return ["reasoning_effort": "minimal"]
         case "generativelanguage.googleapis.com" where configuration.isGoogleCompatibilityEndpoint && modelID.hasPrefix("gemini-"),
              "api.openai.com" where isOpenAIReasoningModel(modelID),
              "api.x.ai" where modelID.hasPrefix("grok-"):
@@ -490,6 +550,8 @@ extension OpenAIClient {
 
     /// Endpoint and model pairs that refused the switch, for this process.
     nonisolated static let reasoningRejections = RejectionMemory()
+    /// The same for answers sent piece by piece.
+    nonisolated static let streamRejections = RejectionMemory()
 
     /// Accept a bare JSON object, a fenced code block, or an object surrounded
     /// by a short preamble (common for reasoning or chat-tuned models).
@@ -587,7 +649,7 @@ private nonisolated struct Message: Encodable {
     }
 }
 
-private nonisolated enum ContentPart: Encodable {
+nonisolated enum ContentPart: Encodable, Sendable {
     case text(String), image(String)
     private enum CodingKeys: String, CodingKey { case type, text, image_url }
     private struct ImageURL: Encodable { let url: String }
@@ -613,19 +675,7 @@ private nonisolated enum ContentPart: Encodable {
 private nonisolated struct ChatResponse: Decodable {
     struct Choice: Decodable { struct Message: Decodable { let content: ResponseContent?; let refusal: String? }; let message: Message; let finish_reason: String? }
     let choices: [Choice]
-    struct Usage: Decodable {
-        let prompt_tokens: Int?
-        let completion_tokens: Int?
-        let total_tokens: Int?
-        /// Hidden reasoning is billed as output; some providers report it
-        /// only through the total.
-        var counted: AIUsage {
-            let input = max(0, prompt_tokens ?? 0)
-            let output = max(max(0, completion_tokens ?? 0), (total_tokens ?? 0) - input)
-            return AIUsage(input: input, output: output)
-        }
-    }
-    let usage: Usage?
+    let usage: ChatUsage?
 }
 
 private nonisolated enum ResponseContent: Decodable {

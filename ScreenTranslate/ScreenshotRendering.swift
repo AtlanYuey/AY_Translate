@@ -299,10 +299,12 @@ enum ScreenshotRendering {
         let rect: CGRect
     }
 
-    static func restorationsAsync(for document: TranslationDocument, showUnchanged: Bool = false) async -> [UUID: RestoredRegion] {
-        guard let image = restorationImage(document.image) else { return [:] }
-        let all = document.blocks, blocks = all.filter { $0.shouldOverlay(showUnchanged: showUnchanged) }
-        let task = Task.detached(priority: .userInitiated) { restore(image, blocks: blocks, among: all) }
+    /// `known` are the patches made earlier for the same page: they are kept and
+    /// count towards the memory bound. Regions in `prepared` are not repeated.
+    static func restorationsAsync(for document: TranslationDocument, known: [UUID: RestoredRegion] = [:], prepared: Set<UUID> = []) async -> [UUID: RestoredRegion] {
+        guard let image = restorationImage(document.image) else { return known }
+        let all = document.blocks
+        let task = Task.detached(priority: .userInitiated) { restore(image, blocks: all, known: known, prepared: prepared) }
         return await withTaskCancellationHandler(operation: { await task.value }, onCancel: { task.cancel() })
     }
 
@@ -313,11 +315,11 @@ enum ScreenshotRendering {
         return try? ScreenshotInput.bounded(image).cgImage
     }
 
-    private nonisolated static func restore(_ image: CGImage, blocks: [RecognizedBlock], among all: [RecognizedBlock]) -> [UUID: RestoredRegion] {
-        let regions = all.filter { $0.placement == .overlay }
-        var result: [UUID: RestoredRegion] = [:]
-        var retainedPixels = 0
-        for block in blocks where block.placement == .overlay {
+    private nonisolated static func restore(_ image: CGImage, blocks: [RecognizedBlock], known: [UUID: RestoredRegion], prepared: Set<UUID>) -> [UUID: RestoredRegion] {
+        let regions = blocks.filter { $0.placement == .overlay }
+        var result = known
+        var retainedPixels = known.values.reduce(0) { $0 + $1.image.width * $1.image.height }
+        for block in regions where !prepared.contains(block.id) {
             if Task.isCancelled { break }
             let restored = autoreleasepool { restoreRegion(image, block: block, neighbors: regions.filter { $0.id != block.id }.map(\.boundingBox)) }
             if let restored {

@@ -14,6 +14,15 @@ nonisolated enum TranslationCoverage {
             && source.unicodeScalars.contains { (0x3041...0x3096).contains($0.value) }
     }
 
+    /// The text of a region that may be shown before the whole answer is in.
+    static func accepted(_ translation: String?, original: String, target: String) -> String? {
+        guard let text = translation?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty,
+              !hasWrongTargetScript(original: original, translation: text, target: target),
+              !needsRetry(original: original, translation: text, target: target),
+              !isUntranslatedJapanese(text, target: target) else { return nil }
+        return text
+    }
+
     /// A Chinese "translation" that is still Japanese: hiragana never occurs
     /// in Chinese text, while a kept katakana name or kanji does. Kanji alone
     /// cannot tell the two languages apart, so they are not counted.

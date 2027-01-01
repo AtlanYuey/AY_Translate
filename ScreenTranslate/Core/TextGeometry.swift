@@ -28,6 +28,13 @@ nonisolated struct RecognizedBlock: Identifiable, Hashable, Sendable {
     /// Distinct lettering colour (RGB 0–1) when the text is not black/grey.
     var inkColor: [Double]? = nil
 
+    /// The same place with a corrected reading.
+    func reading(_ text: String) -> RecognizedBlock {
+        RecognizedBlock(id: id, original: text, translation: text, boundingBox: boundingBox, confidence: confidence, placement: placement,
+                        sourceLineHeight: sourceLineHeight, flow: flow, sourceColumnWidth: sourceColumnWidth, sourceGlyphBoxes: sourceGlyphBoxes,
+                        container: container, inkColor: inkColor)
+    }
+
     func shouldOverlay(showUnchanged: Bool) -> Bool {
         placement == .overlay && !translation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && (showUnchanged || translation != original)
@@ -51,6 +58,9 @@ nonisolated struct OCRResult: Sendable {
     var notice: String?
     /// Tokens a cloud recognizer consumed for this result, when it reported them.
     var usage: AIUsage? = nil
+    /// Set when reading and translating was one request: the translations that
+    /// came with it. The blocks are then whole paragraphs already.
+    var translations: [UUID: String]? = nil
 }
 
 nonisolated struct AIRecognizedRegion: Codable, Sendable {

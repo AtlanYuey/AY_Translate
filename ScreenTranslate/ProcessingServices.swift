@@ -12,7 +12,16 @@ struct ProcessingServices {
     /// enough for a cloud recognizer to be worth asking?
     var needsAssist: (UIImage, [RecognizedBlock]) async -> Bool = { _, _ in false }
     /// The live translator also reports the tokens it used.
-    var aiTranslationMetered: (([RecognizedBlock], AppLanguage, AppLanguage, AIServiceConfiguration, String, UsageMeter) async throws -> [UUID: String])? = nil
+    var aiTranslationMetered: (([RecognizedBlock], AppLanguage, AppLanguage, AIServiceConfiguration, String, UsageMeter, @escaping Arrival) async throws -> [UUID: String])? = nil
+    /// One request that reads the picture and translates it, for a service
+    /// that does both jobs. Takes the paragraphs the device read.
+    var aiReadAndTranslate: ((UIImage, [RecognizedBlock], AppLanguage, AppLanguage, AIServiceConfiguration, String, UsageMeter, @escaping Arrival) async throws -> OCRResult)? = nil
+    /// Called with every region that is finished while the rest of the answer
+    /// is still on its way.
+    typealias Arrival = @Sendable (UUID, String) -> Void
+
+    private static func prompt(_ source: AppLanguage) -> String { source == .automatic ? "auto-detect" : source.name }
+    private static func prompt(target: AppLanguage) -> String { target.name + " (" + target.rawValue + ")" }
 
     static var live: ProcessingServices {
         // Reuse the ephemeral connection pool for OCR, translation and retries;
@@ -21,35 +30,19 @@ struct ProcessingServices {
         return ProcessingServices(
             vision: { try await ScreenReader.recognize(in: $0, source: $1) },
             aiOCR: { image, anchors, configuration, key in
-                let data = try screenshotJPEG(image)
-                // A small grayscale copy lets text found only by the model
-                // (often handwriting) be placed where local pixels show ink.
-                let upright = try ScreenshotInput.bounded(image).cgImage
-                let local = await Task.detached(priority: .userInitiated) { () -> (InkLocator?, [SpeechBubble]) in
-                    guard let upright, let raster = VisionTextRecognizer.grayscaleImage(upright, maximum: 2048) else { return (nil, []) }
-                    return (InkLocator(pixels: raster.bytes, width: raster.width, height: raster.height),
-                            BubbleDetector.bubbles(grayscale: raster.bytes, width: raster.width, height: raster.height))
-                }.value
-                // Bubble text the on-device recognizer could not read is sent
-                // as empty anchors: the model reads it, the position is local.
-                let unread: [RecognizedBlock] = upright.map { page -> [RecognizedBlock] in
-                    // Enclosed skin (a face, a hand) is not a bubble to read.
-                    let paper = local.1.filter { !$0.isDialogue || !VisionTextRecognizer.isSkinToned(page, region: $0.bounds) }
-                    return BubbleText.unreadAnchors(bubbles: paper, blocks: anchors, imageSize: CGSize(width: page.width, height: page.height))
-                } ?? []
+                async let encoded = screenshotJPEG(image)
+                async let evidence = PageEvidence.measure(image, blocks: anchors)
+                let (data, page) = try await (encoded, evidence)
                 let meter = UsageMeter()
-                var result = try await client.recognize(imageData: data, anchors: anchors + unread, configuration: configuration, apiKey: key, locator: local.0, meter: meter)
+                var result = try await client.recognize(imageData: data, anchors: anchors + page.unread, configuration: configuration, apiKey: key, locator: page.locator, meter: meter)
                 result.usage = meter.usage
                 // Text only the model found joins its bubble and keeps its
                 // lettering colour, exactly like locally recognized lines.
-                result.blocks = OCRReconciler.separatingRuby(result.blocks)
-                if let upright { result.blocks = BubbleText.assignContainers(result.blocks, bubbles: local.1, imageSize: CGSize(width: upright.width, height: upright.height)) }
-                result.blocks = OCRNoise.suppress(result.blocks)
-                if let upright { result.blocks = VisionTextRecognizer.annotatingInk(upright, blocks: result.blocks) }
+                result.blocks = await page.finishing(OCRReconciler.separatingRuby(result.blocks))
                 return result
             },
             aiTranslation: { blocks, source, target, configuration, key in
-                try await client.translate(blocks, source: source == .automatic ? "auto-detect" : source.name, target: target.name + " (" + target.rawValue + ")", configuration: configuration, apiKey: key)
+                try await client.translate(blocks, source: prompt(source), target: prompt(target: target), configuration: configuration, apiKey: key)
             },
             needsAssist: { image, blocks in
                 // The cheap evidence (nothing read, hesitant or misread lines)
@@ -63,13 +56,26 @@ struct ProcessingServices {
                     return OCRAssist.isNeeded(blocks: blocks, bubbles: bubbles, imageSize: CGSize(width: upright.width, height: upright.height))
                 }.value
             },
-            aiTranslationMetered: { blocks, source, target, configuration, key, meter in
-                try await client.translate(blocks, source: source == .automatic ? "auto-detect" : source.name, target: target.name + " (" + target.rawValue + ")", configuration: configuration, apiKey: key, meter: meter)
+            aiTranslationMetered: { blocks, source, target, configuration, key, meter, arrived in
+                try await client.translate(blocks, source: prompt(source), target: prompt(target: target), configuration: configuration, apiKey: key, meter: meter, arrived: arrived)
+            },
+            aiReadAndTranslate: { image, paragraphs, source, target, configuration, key, meter, arrived in
+                async let encoded = screenshotJPEG(image)
+                async let evidence = PageEvidence.measure(image, blocks: paragraphs)
+                let (data, page) = try await (encoded, evidence)
+                var result = try await client.readAndTranslate(imageData: data, regions: paragraphs, unread: page.unread, source: prompt(source), target: prompt(target: target),
+                    configuration: configuration, apiKey: key, locator: page.locator, meter: meter, arrived: arrived)
+                // The device's paragraphs are finished already; only text the
+                // model added still needs its bubble and lettering colour.
+                let known = Set(paragraphs.map(\.id))
+                let added = result.blocks.filter { !known.contains($0.id) }
+                if !added.isEmpty { result.blocks = result.blocks.filter { known.contains($0.id) } + (await page.finishing(added)) }
+                return result
             }
         )
     }
 
-    private static func screenshotJPEG(_ image: UIImage) throws -> Data {
+    @concurrent private nonisolated static func screenshotJPEG(_ image: UIImage) async throws -> Data {
         try autoreleasepool {
         let maxDimension: CGFloat = 2_048
         guard image.size.width > 0, image.size.height > 0 else { throw ScreenReadingError.invalidImage }
@@ -87,5 +93,39 @@ struct ProcessingServices {
         guard let data = normalized.jpegData(compressionQuality: 0.88) else { throw ScreenReadingError.invalidImage }
         return data
         }
+    }
+}
+
+/// What the page itself shows, measured on a small grayscale copy: where ink
+/// is, which areas are speech bubbles, and which of those hold writing the
+/// device could not read.
+private nonisolated struct PageEvidence: Sendable {
+    /// Lets text found only by the model (often handwriting) be placed where
+    /// local pixels show ink.
+    var locator: InkLocator?
+    /// Bubble text the on-device recognizer could not read, sent as empty
+    /// regions: the model reads it, the position is local.
+    var unread: [RecognizedBlock] = []
+    private var bubbles: [SpeechBubble] = []
+    private let page: CGImage?
+
+    @concurrent static func measure(_ image: UIImage, blocks: [RecognizedBlock]) async -> PageEvidence {
+        PageEvidence(page: (try? ScreenshotInput.bounded(image))?.cgImage, blocks: blocks)
+    }
+
+    private init(page: CGImage?, blocks: [RecognizedBlock]) {
+        self.page = page
+        guard let page, let raster = VisionTextRecognizer.grayscaleImage(page, maximum: 2048) else { return }
+        locator = InkLocator(pixels: raster.bytes, width: raster.width, height: raster.height)
+        bubbles = BubbleDetector.bubbles(grayscale: raster.bytes, width: raster.width, height: raster.height)
+        // Enclosed skin (a face, a hand) is not a bubble to read.
+        let paper = bubbles.filter { !$0.isDialogue || !VisionTextRecognizer.isSkinToned(page, region: $0.bounds) }
+        unread = BubbleText.unreadAnchors(bubbles: paper, blocks: blocks, imageSize: CGSize(width: page.width, height: page.height))
+    }
+
+    @concurrent func finishing(_ blocks: [RecognizedBlock]) async -> [RecognizedBlock] {
+        guard let page else { return OCRNoise.suppress(blocks) }
+        let placed = BubbleText.assignContainers(blocks, bubbles: bubbles, imageSize: CGSize(width: page.width, height: page.height))
+        return VisionTextRecognizer.annotatingInk(page, blocks: OCRNoise.suppress(placed))
     }
 }

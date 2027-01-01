@@ -15,17 +15,19 @@ struct TranslationResultView: View {
     @State private var showsNotice = false
     @State private var resetZoom = UUID()
     @State private var bannerMessage: String?
-    @State private var backgroundSeconds: Double = 0
     @State private var palette: [UUID: SampledColor] = [:]
     @State private var restorations: [UUID: ScreenshotRendering.RestoredRegion] = [:]
     @State private var imageZoom: CGFloat = 1
     @State private var isClosing = false
     @State private var showsRecovery = false
     @State private var settingsAfterRecovery = false
-    private struct RenderingID: Hashable { let document: UUID; let showUnchanged: Bool }
+    /// Which regions of which page need their background and colours. They are
+    /// prepared as soon as the text is known, while a translation is still on
+    /// its way; what the finished result adds is prepared at the end.
+    private struct RenderingID: Hashable { let document: UUID; let regions: [UUID]; let finished: Bool }
     private var renderingID: RenderingID? {
-        guard appState.phase == .ready, let id = appState.document?.id else { return nil }
-        return RenderingID(document: id, showUnchanged: settings.showsUnchangedText)
+        guard [.translating, .ready].contains(appState.phase), let document = appState.document else { return nil }
+        return RenderingID(document: document.id, regions: document.blocks.map(\.id), finished: appState.phase == .ready)
     }
     @State private var preparedDocumentID: RenderingID?
 
@@ -120,7 +122,6 @@ struct TranslationResultView: View {
         .onChange(of: appState.document?.id, initial: true) { _, _ in
             palette = [:]
             restorations = [:]
-            backgroundSeconds = 0
             preparedDocumentID = nil
             imageZoom = 1
             guard appState.document != nil else { return }
@@ -128,20 +129,20 @@ struct TranslationResultView: View {
         }
         .task(id: renderingID) {
             // Vision/model decoding and inpainting must not allocate their
-            // largest buffers at the same time inside the Share extension.
-            guard appState.phase == .ready, let document = appState.document else { return }
-            let preparation = renderingID
-            let showUnchanged = settings.showsUnchangedText
-            appState.beginRendering(id: document.id)
-            let backgroundStart = ContinuousClock.now
-            async let colors = ScreenshotRendering.paletteAsync(for: document)
-            async let patches = ScreenshotRendering.restorationsAsync(for: document, showUnchanged: showUnchanged)
-            let (sampled, restored) = await (colors, patches)
-            guard !Task.isCancelled, appState.document?.id == document.id else { return }
-            palette = sampled
-            restorations = restored
-            let duration = backgroundStart.duration(to: .now).components
-            backgroundSeconds = Double(duration.seconds) + Double(duration.attoseconds) / 1e18
+            // largest buffers at the same time inside the Share extension:
+            // both wait until recognition has finished.
+            guard let preparation = renderingID, let document = appState.document else { return }
+            if preparation.finished { appState.beginRendering(id: document.id) }
+            let prepared = Set(palette.keys)
+            if document.blocks.contains(where: { $0.placement == .overlay && !prepared.contains($0.id) }) {
+                async let colors = ScreenshotRendering.paletteAsync(for: document)
+                async let patches = ScreenshotRendering.restorationsAsync(for: document, known: restorations, prepared: prepared)
+                let (sampled, restored) = await (colors, patches)
+                guard !Task.isCancelled, appState.document?.id == document.id else { return }
+                restorations = restored
+                palette = sampled
+            }
+            guard preparation.finished else { return }
             preparedDocumentID = preparation
             appState.finishRendering(id: document.id)
         }
@@ -202,7 +203,7 @@ struct TranslationResultView: View {
                 if mode == .text && appState.document != nil {
                     FullTextContent(document: document).contentMargins(.bottom, 90)
                 } else {
-                    ZoomableScreenshot(document: document, showsOriginal: mode == .original || processing, appearance: settings.appearance,
+                    ZoomableScreenshot(document: document, showsOriginal: mode == .original, onlyPrepared: processing, appearance: settings.appearance,
                                        textScale: settings.overlayTextScale, fontRevision: settings.overlayFontRevision, showUnchanged: settings.showsUnchangedText, allowsTextDetails: settings.showsTextDetailsOnTap, palette: palette, restorations: restorations, resetZoom: resetZoom,
                                        zoomChanged: { imageZoom = $0 }, allowsDismiss: !processing, dismissAction: { if !processing { close() } }) { selectedBlock = $0 }
                         .id(document.id)
@@ -360,6 +361,8 @@ private struct ProcessingView: View {
 private struct ZoomableScreenshot: View {
     let document: TranslationDocument
     let showsOriginal: Bool
+    /// The translation is still being made: show the regions that are ready.
+    let onlyPrepared: Bool
     let appearance: TranslationAppearance
     let textScale: Double
     /// Not read here: a new value means the shared typeface has changed, and
@@ -379,13 +382,14 @@ private struct ZoomableScreenshot: View {
         GeometryReader { proxy in
             let fitted = ImageViewport.fittedSize(image: document.image.size, container: proxy.size)
             let layouts = ScreenshotRendering.textLayouts(for: document.blocks, canvasSize: fitted, textScale: textScale)
+            let overlays = document.blocks.filter { $0.shouldOverlay(showUnchanged: showUnchanged && !onlyPrepared) && (!onlyPrepared || palette[$0.id] != nil) }
             NativeZoomScroll(size: fitted, resetID: resetZoom, zoomChanged: zoomChanged, allowsDismiss: allowsDismiss, dismissAction: dismissAction) {
                 ZStack(alignment: .topLeading) {
                     Image(uiImage: document.image).resizable().frame(width: fitted.width, height: fitted.height)
                     if !showsOriginal {
                         Canvas { context, _ in
                             context.withCGContext { cg in
-                                for block in document.blocks where block.shouldOverlay(showUnchanged: showUnchanged) {
+                                for block in overlays {
                                     guard let layout = layouts[block.id] else { continue }
                                     guard layout.canRender else { continue }
                                     if appearance == .natural {
@@ -397,7 +401,7 @@ private struct ZoomableScreenshot: View {
                                 }
                             }
                         }.frame(width: fitted.width, height: fitted.height).allowsHitTesting(false)
-                        ForEach(document.blocks.filter { $0.shouldOverlay(showUnchanged: showUnchanged) }) { block in
+                        ForEach(overlays) { block in
                             if let layout = layouts[block.id] {
                             OverlayTextView(block: block, layout: layout, canvasSize: fitted, appearance: appearance, isRTL: document.target.isRightToLeft, textScale: textScale, fontRevision: fontRevision, color: palette[block.id] ?? SampledColor(red: 1, green: 1, blue: 1), restoration: restorations[block.id]) { select(block) }
                                 .allowsHitTesting(allowsTextDetails)
