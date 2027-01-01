@@ -171,6 +171,16 @@ final class VerticalColumnBalanceTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(columns(layout).map(\.count).min() ?? 0, 3)
     }
 
+    func testTypeShrinksALittleRatherThanSplitAMarkFromItsText() {
+        // Five rows would split "…！？", three would begin with "…".
+        for (text, size, expected) in [("舞依姐…！？怎么…", CGSize(width: 80, height: 140), [6, 3]), ("诶嘿嘿…打扰啦～", CGSize(width: 90, height: 84), [4, 4])] {
+            let layout = VerticalTextLayout.fitting(text, in: size, target: 26, minimum: 9)
+            XCTAssertTrue(layout.fits)
+            XCTAssertEqual(columns(layout).map(\.count), expected, text)
+            XCTAssertGreaterThan(layout.fontSize, 26 * 0.7)
+        }
+    }
+
     func testDistributionKeepsEveryCharacterAndRespectsTheRowLimit() {
         for text in ["啊，不好意思，请问是室先生……吗？", "嗯。", "好！！", "……", "一二三四五六七八九十，一二三四五六七八九十。"] {
             let chars = Array(text)

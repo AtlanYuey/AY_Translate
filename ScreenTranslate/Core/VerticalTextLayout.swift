@@ -16,12 +16,15 @@ nonisolated struct VerticalTextLayout: Sendable {
     let fits: Bool
     /// Number of columns the glyphs occupy.
     let columnCount: Int
+    /// A column after the first begins with a mark that belongs to the text before it.
+    let hasStrayMark: Bool
 
     init(scaling base: VerticalTextLayout, by factor: CGFloat) {
         fontSize = base.fontSize * factor
         glyphs = base.glyphs.map { VerticalGlyph(text: $0.text, center: CGPoint(x: $0.center.x * factor, y: $0.center.y * factor)) }
         fits = base.fits
         columnCount = base.columnCount
+        hasStrayMark = base.hasStrayMark
     }
 
     static func supports(_ text: String) -> Bool {
@@ -59,6 +62,21 @@ nonisolated struct VerticalTextLayout: Sendable {
         return sizes
     }
 
+    /// The largest type, from `target` down to `minimum`, that holds the text.
+    /// Slightly smaller type is preferred when only it keeps closing marks
+    /// (…！？) at the foot of their column instead of the head of the next.
+    static func fitting(_ text: String, in size: CGSize, target: CGFloat, minimum: CGFloat) -> VerticalTextLayout {
+        var preferred = target
+        var largest: VerticalTextLayout?
+        while true {
+            let layout = VerticalTextLayout(text: text, size: size, preferred: preferred, scale: 1, compact: true)
+            if layout.fits && !layout.hasStrayMark { return layout }
+            if layout.fits && largest == nil { largest = layout }
+            preferred *= 0.9
+            if preferred < max(minimum, (largest?.fontSize ?? 0) * 0.7) { return largest ?? layout }
+        }
+    }
+
     /// Number of columns in a set of glyph or line boxes of vertical text.
     static func columnCount(of boxes: [CGRect], columnWidth: CGFloat) -> Int {
         var centers: [CGFloat] = []
@@ -88,6 +106,10 @@ nonisolated struct VerticalTextLayout: Sendable {
         let needed = max(1, Int(ceil(Double(chars.count) / Double(maximumRows))))
         let sizes = Self.distribution(chars, columns: max(needed, rhythm), maximumRows: maximumRows)
         columnCount = max(1, sizes.count)
+        hasStrayMark = sizes.dropLast().reduce(into: (start: 0, stray: false)) { result, rows in
+            result.start += rows
+            if Self.closing.contains(chars[result.start]) { result.stray = true }
+        }.stray
         fits = capacity(finalSize) >= chars.count && !chars.isEmpty
         let gridWidth = CGFloat(columnCount) * finalSize * 1.08
         let startX = (size.width + gridWidth) / 2 - finalSize * 0.54

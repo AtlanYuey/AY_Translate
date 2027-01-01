@@ -120,15 +120,10 @@ enum ScreenshotRendering {
         let target = anchor * 1.3 * scale
         let minimum = min(target, anchor * 0.45)
         if block.flow == .vertical && VerticalTextLayout.supports(text) {
-            var preferred = target
             // As few, evenly filled columns as the bubble's height allows: a
             // one-column caption stays one column, and no column is left with
             // a lone character or only its closing punctuation.
-            var layout = VerticalTextLayout(text: text, size: area.size, preferred: preferred, scale: 1, compact: true)
-            while !layout.fits && preferred * 0.9 >= minimum {
-                preferred *= 0.9
-                layout = VerticalTextLayout(text: text, size: area.size, preferred: preferred, scale: 1, compact: true)
-            }
+            let layout = VerticalTextLayout.fitting(text, in: area.size, target: target, minimum: minimum)
             return TextLayout(sourceRect: rect, textRect: area, fontSize: layout.fontSize, lineLimit: 1,
                               coverPadding: layout.fontSize * 0.06, vertical: layout, canRender: layout.fits, centered: true)
         }

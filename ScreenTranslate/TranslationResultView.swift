@@ -24,21 +24,22 @@ struct TranslationResultView: View {
     /// Regions of this page whose colours and background are ready.
     @State private var prepared = PreparedRegions()
     private struct PreparedRegions { var document: UUID?; var ids: Set<UUID> = [] }
-    private struct Portion: Hashable { let document: UUID; let regions: [UUID] }
-    /// The regions to prepare next. While a translation is on its way any
-    /// region may turn out to need it; afterwards only those that are drawn.
-    private var nextPortion: Portion? {
-        guard [.translating, .ready].contains(appState.phase), let document = appState.document else { return nil }
-        let finished = appState.phase == .ready, known = prepared.document == document.id ? prepared.ids : []
-        let missing = document.blocks.filter {
-            (finished ? $0.shouldOverlay(showUnchanged: settings.showsUnchangedText) : $0.placement == .overlay) && !known.contains($0.id)
-        }
-        guard !missing.isEmpty else { return nil }
-        return Portion(document: document.id, regions: missing.prefix(ProcessingMemory.isExtension ? 2 : 6).map(\.id))
+    private struct NeededRegions: Equatable { let document: UUID; let ids: [UUID] }
+    /// The regions this page needs prepared. While a translation is on its way
+    /// any region may turn out to need it; afterwards only those that are drawn.
+    private var neededRegions: NeededRegions? {
+        guard [.translating, .preparing, .ready].contains(appState.phase), let document = appState.document else { return nil }
+        return NeededRegions(document: document.id, ids: document.blocks.filter {
+            appState.phase == .ready ? $0.shouldOverlay(showUnchanged: settings.showsUnchangedText) : $0.placement == .overlay
+        }.map(\.id))
+    }
+    private var missingRegions: [UUID] {
+        guard let needed = neededRegions else { return [] }
+        return prepared.document == needed.document ? needed.ids.filter { !prepared.ids.contains($0) } : needed.ids
     }
 
     private var showsImage: Bool { appState.displayedDocument != nil && (mode != .text || appState.document == nil) }
-    private var preparingImage: Bool { appState.phase == .ready && nextPortion != nil }
+    private var preparingImage: Bool { appState.phase == .ready && !missingRegions.isEmpty }
     private var processing: Bool { appState.isProcessing || preparingImage }
     private var usesRootDismissGesture: Bool { !processing && !showsImage && mode != .text && imageZoom <= 1.01 }
 
@@ -50,7 +51,7 @@ struct TranslationResultView: View {
                 // opaque black loading canvas was the flash after screenshot.
                 if appState.hasSourceImage || (appState.phase != .idle && appState.phase != .loading) { Color.black }
                 else { Color.clear }
-                resultContent(top: max(geometry.safeAreaInsets.top, 14) + 8)
+                resultContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 if processing { ProcessingEdgeGlow() }
                 // Questions and notes sit near the bottom, clear of the
@@ -61,15 +62,18 @@ struct TranslationResultView: View {
                         .padding(.horizontal, 24)
                         .padding(.bottom, max(geometry.safeAreaInsets.bottom, 8) + 84)
                 }
-                if let bannerMessage {
-                    Text(verbatim: bannerMessage).font(.footnote).lineLimit(2)
-                        .padding(.horizontal, 12).padding(.vertical, 8)
-                        .glassEffect(.regular, in: Capsule())
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                        .padding(.leading, 14).padding(.trailing, 130)
-                        .padding(.bottom, max(geometry.safeAreaInsets.bottom, 8) + 14)
-                        .allowsHitTesting(false)
+                VStack(alignment: .leading, spacing: 8) {
+                    if let bannerMessage {
+                        Text(verbatim: bannerMessage).font(.footnote).lineLimit(2)
+                            .padding(.horizontal, 12).padding(.vertical, 8)
+                            .glassEffect(.regular, in: Capsule())
+                            .allowsHitTesting(false)
+                    }
+                    status
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                .padding(.leading, 14).padding(.trailing, 130)
+                .padding(.bottom, max(geometry.safeAreaInsets.bottom, 8) + 14)
                 controls
                     .padding(.trailing, 12)
                     .padding(.bottom, max(geometry.safeAreaInsets.bottom, 8) + 6)
@@ -133,23 +137,35 @@ struct TranslationResultView: View {
             guard appState.document != nil else { return }
             mode = settings.defaultResultMode
         }
-        .task(id: nextPortion) {
-            // Vision/model decoding and inpainting must not allocate their
-            // largest buffers at the same time inside the Share extension:
-            // both wait until recognition has finished.
-            guard let portion = nextPortion, let document = appState.document else { return }
-            async let patches = ScreenshotRendering.restorationsAsync(for: document, regions: Set(portion.regions))
-            let sampled = portion.regions.allSatisfy { palette[$0] != nil } ? palette : await ScreenshotRendering.paletteAsync(for: document)
+        // Vision/model decoding and inpainting must not allocate their largest
+        // buffers at the same time inside the Share extension: this waits until
+        // recognition has finished.
+        .task(id: neededRegions) { await prepareRegions() }
+        .onChange(of: preparingImage, initial: true) { _, preparing in
+            guard appState.phase == .ready, let id = appState.document?.id else { return }
+            if preparing { appState.beginRendering(id: id) } else { appState.finishRendering(id: id) }
+        }
+    }
+
+    /// Make the colours and backgrounds a few regions at a time. One task does
+    /// them all: restarting it through its `id` for every step looks simpler,
+    /// but SwiftUI drops the third change of an id within one frame, and on a
+    /// fast device the remaining regions were then never prepared.
+    private func prepareRegions() async {
+        while !Task.isCancelled, let document = appState.document {
+            let missing = missingRegions
+            guard !missing.isEmpty else { return }
+            let portion = Array(missing.prefix(ProcessingMemory.isExtension ? 2 : 6))
+            async let patches = ScreenshotRendering.restorationsAsync(for: document, regions: Set(portion))
+            let sampled = portion.allSatisfy { palette[$0] != nil } ? palette : await ScreenshotRendering.paletteAsync(for: document)
             let restored = await patches
             guard !Task.isCancelled, appState.document?.id == document.id else { return }
             palette = sampled
             restorations = ScreenshotRendering.retaining(restorations, and: restored)
             if prepared.document != document.id { prepared = PreparedRegions(document: document.id) }
-            prepared.ids.formUnion(portion.regions)
-        }
-        .onChange(of: preparingImage, initial: true) { _, preparing in
-            guard appState.phase == .ready, let id = appState.document?.id else { return }
-            if preparing { appState.beginRendering(id: id) } else { appState.finishRendering(id: id) }
+            prepared.ids.formUnion(portion)
+            // State of a view that has gone no longer changes.
+            guard missingRegions != missing else { return }
         }
     }
 
@@ -202,35 +218,15 @@ struct TranslationResultView: View {
         return groups
     }
 
-    @ViewBuilder private func resultContent(top: CGFloat) -> some View {
+    @ViewBuilder private var resultContent: some View {
         if let document = appState.displayedDocument, appState.phase != .awaitingConsent {
-            ZStack(alignment: .top) {
-                if mode == .text && appState.document != nil {
-                    FullTextContent(document: document).contentMargins(.bottom, 90)
-                } else {
-                    ZoomableScreenshot(document: document, showsOriginal: mode == .original, prepared: processing ? prepared.ids : nil, appearance: settings.appearance,
-                                       textScale: settings.overlayTextScale, fontRevision: settings.overlayFontRevision, showUnchanged: settings.showsUnchangedText, allowsTextDetails: settings.showsTextDetailsOnTap, palette: palette, restorations: restorations, resetZoom: resetZoom,
-                                       zoomChanged: { imageZoom = $0 }, allowsDismiss: !processing, dismissAction: { if !processing { close() } }) { selectedBlock = $0 }
-                        .id(document.id)
-                }
-                switch appState.phase {
-                case .ready where preparingImage:
-                    ProgressView("Preparing image…").font(.footnote).padding(12)
-                        .glassEffect(.regular, in: Capsule()).padding(.top, top)
-                case .failed:
-                    Button { showsRecovery = true } label: {
-                        Label("Translation incomplete · Original preserved", systemImage: "exclamationmark.circle")
-                            .font(.footnote).padding(.horizontal, 12).padding(.vertical, 8)
-                    }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: Capsule()).padding(.top, top)
-                case .loading, .reading, .translating, .preparing:
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small)
-                        Text(LocalizedStringKey(appState.phase == .reading ? "Reading screen…" : "Translating…")).font(.footnote)
-                        Text(verbatim: "→ " + document.target.nativeName).font(.footnote.weight(.medium))
-                    }.padding(.horizontal, 12).padding(.vertical, 8)
-                        .glassEffect(.regular, in: Capsule()).padding(.top, top)
-                default: EmptyView()
-                }
+            if mode == .text && appState.document != nil {
+                FullTextContent(document: document).contentMargins(.bottom, 90)
+            } else {
+                ZoomableScreenshot(document: document, showsOriginal: mode == .original, prepared: processing ? prepared.ids : nil, appearance: settings.appearance,
+                                   textScale: settings.overlayTextScale, fontRevision: settings.overlayFontRevision, showUnchanged: settings.showsUnchangedText, allowsTextDetails: settings.showsTextDetailsOnTap, palette: palette, restorations: restorations, resetZoom: resetZoom,
+                                   zoomChanged: { imageZoom = $0 }, allowsDismiss: !processing, dismissAction: { if !processing { close() } }) { selectedBlock = $0 }
+                    .id(document.id)
             }
         } else {
             switch appState.phase {
@@ -240,6 +236,35 @@ struct TranslationResultView: View {
             default: ProgressView()
             }
         }
+    }
+
+    /// What is being done, or what went wrong, over the picture.
+    @ViewBuilder private var status: some View {
+        if let document = appState.displayedDocument {
+            switch appState.phase {
+            case .ready where preparingImage: progress("Preparing image…")
+            case .failed:
+                Button { showsRecovery = true } label: {
+                    Label("Translation incomplete · Original preserved", systemImage: "exclamationmark.circle")
+                        .font(.footnote).padding(.horizontal, 12).padding(.vertical, 8)
+                }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: Capsule())
+            case .loading, .reading, .translating, .preparing:
+                progress(appState.phase == .reading ? "Reading screen…" : "Translating…", target: document.target.nativeName)
+            default: EmptyView()
+            }
+        }
+    }
+
+    private func progress(_ text: LocalizedStringKey, target: String? = nil) -> some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text(text).font(.footnote)
+            if let target { Text(verbatim: "→ " + target).font(.footnote.weight(.medium)) }
+        }
+        .lineLimit(1)
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .glassEffect(.regular, in: Capsule())
+        .allowsHitTesting(false)
     }
 
     private var controls: some View {
