@@ -206,6 +206,8 @@ jobs:
           DESTINATION="$(python3 .github/scripts/simulator.py iPhone)"
           echo "destination=$DESTINATION" >> "$GITHUB_OUTPUT"
 
+      # Optimized, as people run it: at debug speed a page that only a fast
+      # iPhone left unfinished passed every test. The iOS 26 job stays at debug.
       - name: Compile iOS app and hosted tests
         env:
           TEST_DESTINATION: ${{ steps.simulator.outputs.destination }}
@@ -217,6 +219,7 @@ jobs:
             -parallel-testing-enabled NO -jobs 3 \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             -resultBundlePath "$RUNNER_TEMP/TestBuild.xcresult" \
+            SWIFT_OPTIMIZATION_LEVEL=-O SWIFT_COMPILATION_MODE=wholemodule \
             CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM="" \
             2>&1 | tee "$RUNNER_TEMP/ios-test-build.log"
 
