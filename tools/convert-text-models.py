@@ -23,7 +23,7 @@ from coremltools.converters.mil.mil import types
 from onnx import numpy_helper
 
 DETECTOR_SIZES = [(960, 704), (704, 960), (960, 960), (1216, 576), (576, 1216)]
-RECOGNIZER_WIDTHS = [160, 320, 480, 640, 960, 1280]
+RECOGNIZER_WIDTHS = (320, 640, 1280)
 
 
 def convert(source: Path, shape, finish, outputs, target: Path):

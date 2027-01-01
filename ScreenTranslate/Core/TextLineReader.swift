@@ -13,7 +13,7 @@ nonisolated final class TextLineReader: Sendable {
     private let vocabulary: [String]
 
     private static let detectorSizes: [(height: Int, width: Int)] = [(960, 704), (704, 960), (960, 960), (1216, 576), (576, 1216)]
-    private static let lineHeight = 48, lineWidths = [160, 320, 480, 640, 960, 1280]
+    private static let lineHeight = 48, lineWidths = [320, 640, 1280]
 
     private init(detector: Library, recognizer: Library, vocabulary: [String]) {
         self.detector = detector; self.recognizer = recognizer; self.vocabulary = vocabulary
@@ -35,10 +35,23 @@ nonisolated final class TextLineReader: Sendable {
     static func shared() async throws -> TextLineReader { try await store.reader() }
     static func release() async { await store.release() }
 
-    /// Load what a picture of these proportions (height by width) will need.
+    /// Load what a picture of these proportions (height by width) will need,
+    /// and the size nearly every line of a comic fits in.
     static func prepare(ratio: CGFloat) async {
         guard let reader = try? await shared() else { return }
         _ = try? await reader.detector.function(name(detectorSize(ratio)))
+        await reader.load([lineWidths[0]])
+    }
+
+    private func load(_ widths: Set<Int>) async {
+        await withTaskGroup(of: Void.self) { group in
+            for width in widths { group.addTask { _ = try? await self.recognizer.function("w\(width)") } }
+        }
+    }
+
+    private static func lineWidth(_ crop: CGRect) -> (wanted: Int, width: Int) {
+        let wanted = max(16, Int((CGFloat(lineHeight) * max(crop.width, crop.height) / max(1, min(crop.width, crop.height))).rounded()))
+        return (wanted, lineWidths.first { $0 >= wanted } ?? lineWidths[lineWidths.count - 1])
     }
 
     private static func detectorSize(_ ratio: CGFloat) -> (height: Int, width: Int) {
@@ -51,11 +64,8 @@ nonisolated final class TextLineReader: Sendable {
         guard let file = resource("TextLineVocabulary", "txt") else { throw CocoaError(.fileNoSuchFile) }
         async let detector = compiled("TextLineDetector")
         async let recognizer = compiled("TextLineRecognizer")
-        let reader = try await TextLineReader(detector: Library(detector), recognizer: Library(recognizer),
-                                              vocabulary: TextLineDecoding.vocabulary(Data(contentsOf: file)))
-        // Nearly every page needs the shorter lines.
-        for width in lineWidths.prefix(3) { Task.detached { _ = try? await reader.recognizer.function("w\(width)") } }
-        return reader
+        return try await TextLineReader(detector: Library(detector), recognizer: Library(recognizer),
+                                        vocabulary: TextLineDecoding.vocabulary(Data(contentsOf: file)))
     }
 
     private static func compiled(_ name: String) async throws -> URL {
@@ -120,6 +130,21 @@ nonisolated final class TextLineReader: Sendable {
             let w = CGFloat(image.width), h = CGFloat(image.height)
             return lines.map { CGRect(x: $0.crop.minX / w, y: 1 - $0.crop.maxY / h, width: $0.crop.width / w, height: $0.crop.height / h) }
         }
+        var isEmpty: Bool { lines.isEmpty }
+        /// What the system's reader, which found `blocks`, leaves to this one:
+        /// columns, and lettering that it did not see.
+        func leftOut(of blocks: [CGRect], in image: CGImage) -> Findings {
+            let w = CGFloat(image.width), h = CGFloat(image.height)
+            let seen = blocks.map { CGRect(x: $0.minX * w, y: (1 - $0.maxY) * h, width: $0.width * w, height: $0.height * h) }
+            return Findings(lines: lines.filter { line in
+                let area = line.lettering
+                let common = seen.reduce(0) { sum, block in
+                    let part = block.intersection(area)
+                    return part.isNull ? sum : sum + part.width * part.height
+                }
+                return area.height > area.width * 1.5 || common < area.width * area.height * 0.5
+            }, isVertical: isVertical)
+        }
     }
 
     func find(in image: CGImage) async throws -> Findings {
@@ -151,7 +176,9 @@ nonisolated final class TextLineReader: Sendable {
 
     /// Read the lines that were found, several at a time.
     func read(_ findings: Findings, in image: CGImage, parallel: Int = 3) async throws -> [RecognizedBlock] {
-        try await withThrowingTaskGroup(of: RecognizedBlock?.self) { group in
+        // All sizes at once, rather than each when its first line comes up.
+        await load(Set(findings.lines.map { Self.lineWidth($0.crop).width }))
+        return try await withThrowingTaskGroup(of: RecognizedBlock?.self) { group in
             var waiting = findings.lines[...], blocks: [RecognizedBlock] = []
             func next() {
                 guard let line = waiting.popFirst() else { return }
@@ -171,9 +198,7 @@ nonisolated final class TextLineReader: Sendable {
         guard let part = image.cropping(to: crop) else { return nil }
         // A column is turned on its side; the recognizer knows it that way.
         let turned = part.height > part.width
-        let long = CGFloat(max(part.width, part.height)), short = CGFloat(min(part.width, part.height))
-        let wanted = max(16, Int((CGFloat(Self.lineHeight) * long / short).rounded()))
-        let width = Self.lineWidths.first { $0 >= wanted } ?? Self.lineWidths[Self.lineWidths.count - 1]
+        let (wanted, width) = Self.lineWidth(CGRect(x: 0, y: 0, width: part.width, height: part.height))
         let used = min(wanted, width)
         guard let input = Self.input(width: width, height: Self.lineHeight, mean: (0.5, 0.5, 0.5), deviation: (0.5, 0.5, 0.5), draw: { context in
             let height = CGFloat(Self.lineHeight)

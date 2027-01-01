@@ -9,6 +9,8 @@ final class ProcessingDiagnostics {
     static let shared = ProcessingDiagnostics()
     struct MemoryCheckpoint: Codable {
         var point: String
+        /// Since the image arrived.
+        var seconds: Double?
         var footprintBytes: UInt64?
         var availableBytes: UInt64
     }
@@ -108,7 +110,7 @@ final class ProcessingDiagnostics {
         entries[index].availableBytes = memory.available
         var samples = entries[index].checkpoints ?? []
         let sample = MemoryCheckpoint(point: entries[index].event == "started" ? entries[index].stage : entries[index].event,
-            footprintBytes: memory.footprint, availableBytes: memory.available)
+            seconds: (entries[index].updated.timeIntervalSince(entries[index].started) * 100).rounded() / 100, footprintBytes: memory.footprint, availableBytes: memory.available)
         if sample.point == "memory_warning", samples.last?.point == "memory_warning" { samples[samples.count - 1] = sample }
         else { samples.append(sample) }
         // Keep import/start evidence as well as the last framework checkpoints.

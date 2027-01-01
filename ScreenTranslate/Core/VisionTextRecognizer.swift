@@ -27,40 +27,43 @@ nonisolated enum VisionTextRecognizer {
         // Japanese and Chinese lettering has a reader of its own. A page that
         // is mostly vertical (a comic) needs nothing else.
         var lines: [RecognizedBlock] = []
-        var screen: Task<[RecognizedBlock], Error>?
+        var screen: (reader: TextLineReader, found: TextLineReader.Findings)?
         let usesLineReader = language == nil || language == "ja" || language?.hasPrefix("zh") == true
         if usesLineReader {
             await checkpoint?("lines_begin")
             do {
                 let reader = try await TextLineReader.shared()
                 let found = try await reader.find(in: image)
-                // On a screen both readers are needed; with enough memory they
-                // work at the same time.
-                if !found.isVertical && policy.allowsConcurrentPasses {
-                    screen = Task.detached(priority: .userInitiated) {
-                        try await readTiles(image, language: language, policy: policy, resourcePolicy: resourcePolicy, checkpoint: checkpoint)
+                await checkpoint?("lines_found")
+                if found.isVertical {
+                    lines = OCRReconciler.merge(try await reader.read(found, in: image, parallel: policy.prefersCPU ? 2 : 3))
+                    await checkpoint?("lines_end")
+                    if isSure(lines) {
+                        // A doubtful single character is speech inside a bubble
+                        // ("あ") and a piece of the drawing anywhere else.
+                        return finished(lines, image: image, language: language)
+                            .filter { $0.container != nil || $0.confidence >= 0.5 || !TextLineDecoding.isSingle($0.original) }
                     }
-                }
-                lines = OCRReconciler.merge(try await reader.read(found, in: image, parallel: policy.prefersCPU ? 2 : 3))
-                await checkpoint?("lines_end")
-                if found.isVertical && isSure(lines) {
-                    // A doubtful single character is speech inside a bubble
-                    // ("あ") and a piece of the drawing anywhere else.
-                    return finished(lines, image: image, language: language)
-                        .filter { $0.container != nil || $0.confidence >= 0.5 || !TextLineDecoding.isSingle($0.original) }
+                } else {
+                    screen = (reader, found)
                 }
             } catch {
-                if Task.isCancelled { screen?.cancel(); _ = try? await screen?.value; throw CancellationError() }
+                if Task.isCancelled { throw CancellationError() }
                 await checkpoint?("lines_failed")
             }
         }
-        let running = screen ?? Task { try await readTiles(image, language: language, policy: policy, resourcePolicy: resourcePolicy, checkpoint: checkpoint) }
-        // A cancelled page must not leave its reader running into the next
-        // screenshot's serial work slot.
-        var blocks = try await withTaskCancellationHandler(operation: { try await running.value }, onCancel: { running.cancel() })
+        var blocks = try await readTiles(image, language: language, policy: policy, resourcePolicy: resourcePolicy, checkpoint: checkpoint)
         try Task.checkCancellation()
-        // Each reader fills what the other one left out. Columns are read
-        // better by the line reader, rows by the system.
+        // The system reads rows well. On a screen the line reader only adds
+        // the columns and the rows that were left out.
+        if let screen {
+            let missing = screen.found.leftOut(of: blocks.map(\.boundingBox), in: image)
+            if !missing.isEmpty {
+                lines = OCRReconciler.merge((try? await screen.reader.read(missing, in: image, parallel: policy.prefersCPU ? 2 : 3)) ?? [])
+                try Task.checkCancellation()
+                await checkpoint?("lines_end")
+            }
+        }
         let columns = lines.filter { $0.flow == .vertical && $0.confidence >= 0.8 }
         if !columns.isEmpty {
             blocks.removeAll { block in columns.contains { covers($0.boundingBox, block.boundingBox) } }
