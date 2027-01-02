@@ -9,7 +9,7 @@ nonisolated enum BackgroundFill {
     /// continued, and its outline and what lies beyond are left out of it.
     /// Returns how many pixels were painted.
     @discardableResult
-    static func fill(_ pixels: inout [UInt8], width: Int, height: Int, hole: [Bool], glyphs: [CGRect], glyphSize: Double, paper: Bool) -> Int {
+    static func fill(_ pixels: inout [UInt8], width: Int, height: Int, hole: [Bool], glyphs: [CGRect], glyphSize: Double, neighbors: [CGRect] = [], paper: Bool) -> Int {
         var hole = hole
         guard hole.contains(true) else { return 0 }
         var even = false
@@ -17,14 +17,36 @@ nonisolated enum BackgroundFill {
             guard let ground = commonest(bytes, width: width, height: height, hole: hole, glyphs: glyphs) else { return nil }
             func apart(_ i: Int) -> Float { LetteringAnalysis.distance(LetteringAnalysis.tone(bytes, i), ground) }
             let inside = LetteringAnalysis.zones(width: width, height: height, glyphs: glyphs, glyphSize: 0, neighbors: [])
-            var same = 0, close = 0, known = 0
-            for i in inside.indices where inside[i] == 1 && !hole[i] { known += 1; if apart(i) < 14 { same += 1 }; if apart(i) < 40 { close += 1 } }
-            guard same * 100 >= known * (paper ? 85 : 95), close * 100 >= known * 96 else { return ground }
+            let far = DistanceMap.squared(to: hole, width: width, height: height)
+            var same = 0, close = 0, known = 0, apartSame = 0, apartKnown = 0
+            for i in inside.indices where inside[i] == 1 && !hole[i] {
+                let d = apart(i), isSame = d < 14
+                known += 1; if isSame { same += 1 }; if d < 40 { close += 1 }
+                if far[i] > 9 { apartKnown += 1; if isSame { apartSame += 1 } }
+            }
+            // Right beside the letters there is the noise of compression: a few
+            // pixels further out tell whether the background itself is even.
+            let share = paper ? 85 : 95, isApartEven = apartKnown >= 60 && apartKnown * 5 >= known && apartSame * 100 >= apartKnown * share
+            guard same * 100 >= known * share || isApartEven, close * 100 >= known * 96 else { return ground }
             even = true
-            // On an even background the noise JPEG leaves round letters goes
-            // too: without the letters it would show as their shadow.
-            let far = DistanceMap.squared(to: hole, width: width, height: height), halo = max(4, Float(glyphSize) * 0.35)
-            for i in far.indices where far[i] > 0 && far[i] <= halo * halo && apart(i) < 40 { hole[i] = true }
+            // On an even background that noise goes too: without the letters it
+            // would show as their shadow.
+            let halo = max(4, Float(glyphSize) * 0.35)
+            // Noise stays near the letters. What goes on beyond them, like the
+            // white beside a light grey panel, is the picture itself.
+            // Lines of text close by have noise of their own.
+            let others = LetteringAnalysis.zones(width: width, height: height, glyphs: neighbors.map { $0.insetBy(dx: -glyphSize * 0.2, dy: -glyphSize * 0.2) }, glyphSize: 0, neighbors: [])
+            var picture = [Bool](repeating: false, count: hole.count), stack: [Int] = []
+            func visit(_ i: Int) { if !picture[i], !hole[i], others[i] == 0, apart(i) >= 12 { picture[i] = true; stack.append(i) } }
+            for i in far.indices where far[i] > halo * halo { visit(i) }
+            while let i = stack.popLast() {
+                let x = i % width
+                if x > 0 { visit(i - 1) }
+                if x + 1 < width { visit(i + 1) }
+                if i >= width { visit(i - width) }
+                if i + width < hole.count { visit(i + width) }
+            }
+            for i in far.indices where far[i] > 0 && far[i] <= halo * halo && apart(i) < 40 && !picture[i] { hole[i] = true }
             return ground
         }
         // Large lettering is repaired at a smaller size first; the pieces are
@@ -37,7 +59,7 @@ nonisolated enum BackgroundFill {
         }
         let plain = paper || even
         if plain, let ground {
-            let limit: Float = even ? 16 : 80
+            let limit: Float = even ? 12 : 80
             for i in page.state.indices where page.state[i] == 0 && LetteringAnalysis.distance(page.tone[i], ground) > limit { page.state[i] = 2 }
         }
         guard page.state.contains(0) else { return 0 }

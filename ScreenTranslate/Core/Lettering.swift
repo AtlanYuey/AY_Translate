@@ -31,6 +31,8 @@ nonisolated struct Lettering: Hashable, Sendable {
     static func replacing(_ lettering: Lettering?, on background: SampledColor) -> Lettering {
         let black = [0.0, 0, 0], white = [1.0, 1, 1]
         var result = background.usesDarkText ? Lettering(fill: black, outline: white) : Lettering(fill: white, outline: black)
+        // On one even colour an outline would only look like a leftover halo.
+        if background.isEven { result.outline = [background.red, background.green, background.blue] }
         guard let lettering else { return result }
         /// Compression turns black and white a little grey.
         func pure(_ color: [Double]) -> [Double] {

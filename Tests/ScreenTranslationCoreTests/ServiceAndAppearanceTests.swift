@@ -129,7 +129,7 @@ final class ServiceAndAppearanceTests: XCTestCase {
         var pixels = [UInt8](repeating: 255, count: width * height * 4)
         for y in 15..<25 { for x in 10..<30 { let i = (y * width + x) * 4; pixels[i] = 0; pixels[i+1] = 0; pixels[i+2] = 0 } }
         let color = BackgroundSampling.sample(pixels: pixels, width: width, height: height, region: CGRect(x: 0.25, y: 0.375, width: 0.5, height: 0.25))
-        XCTAssertEqual(color, SampledColor(red: 1, green: 1, blue: 1))
+        XCTAssertEqual(color, SampledColor(red: 1, green: 1, blue: 1, isEven: true))
         XCTAssertTrue(color.usesDarkText)
     }
 
@@ -153,7 +153,7 @@ final class ServiceAndAppearanceTests: XCTestCase {
         let pixels = (0..<40).flatMap { row in Array(repeating: row < 20 ? white : blue, count: 40).flatMap { $0 } }
         let top = BackgroundSampling.sample(pixels: pixels, width: 40, height: 40, region: CGRect(x: 0.2, y: 0.7, width: 0.5, height: 0.1))
         let bottom = BackgroundSampling.sample(pixels: pixels, width: 40, height: 40, region: CGRect(x: 0.2, y: 0.2, width: 0.5, height: 0.1))
-        XCTAssertEqual(top, SampledColor(red: 1, green: 1, blue: 1))
+        XCTAssertEqual(top, SampledColor(red: 1, green: 1, blue: 1, isEven: true))
         XCTAssertFalse(bottom.usesDarkText)
         XCTAssertEqual(bottom.blue, 55.0 / 255, accuracy: 0.0001)
     }

@@ -7,6 +7,8 @@ nonisolated struct SampledColor: Equatable, Sendable {
     var red: Double
     var green: Double
     var blue: Double
+    /// One colour all round the text, so nothing has to set letters off.
+    var isEven = false
 
     var usesDarkText: Bool {
         func linear(_ channel: Double) -> Double { channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4) }
@@ -91,9 +93,10 @@ nonisolated enum BackgroundSampling {
         guard let dominant = bins.max(by: { $0.value.count == $1.value.count ? $0.key < $1.key : $0.value.count < $1.value.count })?.value, !dominant.isEmpty else {
             return SampledColor(red: 1, green: 1, blue: 1)
         }
-        let count = Double(dominant.count) * 255
-        return SampledColor(red: Double(dominant.reduce(0) { $0 + $1.0 }) / count,
-                            green: Double(dominant.reduce(0) { $0 + $1.1 }) / count,
-                            blue: Double(dominant.reduce(0) { $0 + $1.2 }) / count)
+        let count = Double(dominant.count)
+        let r = Double(dominant.reduce(0) { $0 + $1.0 }) / count, g = Double(dominant.reduce(0) { $0 + $1.1 }) / count, b = Double(dominant.reduce(0) { $0 + $1.2 }) / count
+        let all = bins.values.joined()
+        let same = all.filter { abs(Double($0.0) - r) <= 12 && abs(Double($0.1) - g) <= 12 && abs(Double($0.2) - b) <= 12 }.count
+        return SampledColor(red: r / 255, green: g / 255, blue: b / 255, isEven: same * 10 >= all.count * 9)
     }
 }

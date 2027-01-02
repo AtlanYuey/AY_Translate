@@ -81,12 +81,21 @@ final class LetteringTests: XCTestCase {
         XCTAssertLessThanOrEqual(remains(cleared(picture(side, fill: (10, 10, 10)), paper: false), picture(side)), 6)
     }
 
+    func testClearingOnAPanelLeavesItsEdgeAlone() {
+        // A light grey panel is nearly as bright as the white beside it.
+        let panel = { (x: Int, y: Int) -> Tone in x < 76 ? (255, 255, 255) : (235, 235, 235) }
+        XCTAssertLessThanOrEqual(remains(cleared(picture(panel, fill: (10, 10, 10)), paper: false), picture(panel)), 4)
+    }
+
     func testTranslationsTakeTheOriginalLookAndStayReadable() throws {
         let white = SampledColor(red: 1, green: 1, blue: 1), night = SampledColor(red: 0.1, green: 0.08, blue: 0.16)
         // Black letters on white that compression turned a little grey.
         let plain = Lettering.replacing(Lettering(fill: [0.07, 0.07, 0.09]), on: white)
         XCTAssertEqual(plain, Lettering(fill: [0, 0, 0], outline: [1, 1, 1]))
         XCTAssertEqual(Lettering.replacing(nil, on: night), Lettering(fill: [1, 1, 1], outline: [0, 0, 0]))
+        // On an even background nothing is drawn round letters that had no outline.
+        let grey = SampledColor(red: 0.92, green: 0.92, blue: 0.92, isEven: true)
+        XCTAssertEqual(Lettering.replacing(Lettering(fill: [0.1, 0.1, 0.1]), on: grey), Lettering(fill: [0, 0, 0], outline: [0.92, 0.92, 0.92]))
         // An outline makes dark red readable on a dark scene: keep both.
         let effect = Lettering.replacing(Lettering(fill: [0.46, 0.06, 0.17], outline: [0.99, 0.99, 0.99]), on: night)
         XCTAssertEqual(effect, Lettering(fill: [0.46, 0.06, 0.17], outline: [1, 1, 1]))

@@ -24,7 +24,7 @@ nonisolated enum LetteringRemoval {
         }
         if let hole {
             var result = pixels
-            let changed = BackgroundFill.fill(&result, width: width, height: height, hole: hole, glyphs: glyphs, glyphSize: glyphSize, paper: paper)
+            let changed = BackgroundFill.fill(&result, width: width, height: height, hole: hole, glyphs: glyphs, glyphSize: glyphSize, neighbors: neighbors, paper: paper)
             return TextInkRestoration.Patch(pixels: result, width: width, height: height, changedPixels: changed)
         }
         return TextInkRestoration.restore(pixels: pixels, width: width, height: height, glyphs: glyphs.map { $0.insetBy(dx: -1, dy: -1) }, glyphSize: glyphSize)
