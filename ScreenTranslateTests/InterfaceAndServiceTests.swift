@@ -684,6 +684,71 @@ final class InterfaceAndServiceTests: XCTestCase {
         let attachment = XCTAttachment(image: restored); attachment.name = "笔画恢复-上下坐标与背景保护"; attachment.lifetime = .keepAlways; add(attachment)
     }
 
+    func testColouredLetteringKeepsItsLookAndLeavesNothingBehind() async throws {
+        // Pink letters with a white outline and blue ones without, on a shaded
+        // scene, and black ones on a light grey panel beside white.
+        let size = CGSize(width: 800, height: 900), pink = UIColor(red: 0.93, green: 0.2, blue: 0.5, alpha: 1), blue = UIColor(red: 0.1, green: 0.25, blue: 0.75, alpha: 1)
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = true; format.preferredRange = .standard
+        let font = UIFont.systemFont(ofSize: 64, weight: .heavy)
+        let texts: [(text: String, translation: String, at: CGPoint, color: UIColor, outline: UIColor?)] = [
+            ("ちょっと待って", "等一下嘛", CGPoint(x: 60, y: 60), pink, .white), ("そうですね", "是这样呢", CGPoint(x: 60, y: 300), blue, nil), ("静かにして", "安静一点", CGPoint(x: 60, y: 640), .black, nil)]
+        func page(lettered: Bool) -> UIImage {
+            UIGraphicsImageRenderer(size: size, format: format).image { renderer in
+                for y in 0..<560 {
+                    UIColor(red: 0.62 + Double(y) / 2600, green: 0.78 - Double(y) / 3200, blue: 0.72, alpha: 1).setFill()
+                    renderer.fill(CGRect(x: 0, y: y, width: 800, height: 1))
+                }
+                UIColor.white.setFill(); renderer.fill(CGRect(x: 0, y: 560, width: 800, height: 340))
+                UIColor(white: 0.92, alpha: 1).setFill(); renderer.fill(CGRect(x: 48, y: 600, width: 700, height: 160))
+                guard lettered else { return }
+                for t in texts {
+                    if let outline = t.outline { (t.text as NSString).draw(at: t.at, withAttributes: [.font: font, .strokeColor: outline, .strokeWidth: 20]) }
+                    (t.text as NSString).draw(at: t.at, withAttributes: [.font: font, .foregroundColor: t.color])
+                }
+            }
+        }
+        let source = page(lettered: true), clean = page(lettered: false)
+        let image = try XCTUnwrap(source.cgImage)
+        let blocks = texts.map { t -> RecognizedBlock in
+            let drawn = (t.text as NSString).size(withAttributes: [.font: font]), step = drawn.width / CGFloat(t.text.count)
+            func normalized(_ r: CGRect) -> CGRect { CGRect(x: r.minX / size.width, y: 1 - r.maxY / size.height, width: r.width / size.width, height: r.height / size.height) }
+            let top = t.at.y + font.ascender - font.capHeight - 6, height = font.capHeight + 14
+            return RecognizedBlock(id: UUID(), original: t.text, translation: t.translation, boundingBox: normalized(CGRect(x: t.at.x, y: top, width: drawn.width, height: height)), confidence: 1, sourceLineHeight: height / size.height,
+                                   sourceGlyphBoxes: t.text.indices.enumerated().map { n, _ in normalized(CGRect(x: t.at.x + CGFloat(n) * step, y: top, width: step, height: height)) })
+        }
+        let document = TranslationDocument(id: UUID(), image: source, blocks: VisionTextRecognizer.annotatingInk(image, blocks: blocks), source: .japanese, target: .chinese, createdAt: Date())
+        func bytes(_ image: UIImage) throws -> [UInt8] {
+            var result = [UInt8](repeating: 0, count: 800 * 900 * 4)
+            try result.withUnsafeMutableBytes { raw in
+                let context = try XCTUnwrap(CGContext(data: raw.baseAddress, width: 800, height: 900, bitsPerComponent: 8, bytesPerRow: 3200, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+                context.draw(try XCTUnwrap(image.cgImage), in: CGRect(origin: .zero, size: size))
+            }
+            return result
+        }
+        XCTAssertEqual(document.blocks.compactMap { $0.lettering?.mark }.count, 0, "The soft edge of the letters is not a colour of its own")
+        // Without the translations nothing of the letters, their outline or the panel's edge may differ.
+        let patches = await ScreenshotRendering.restorationsAsync(for: document)
+        let cleared = UIGraphicsImageRenderer(size: size, format: format).image { renderer in
+            source.draw(at: .zero)
+            for block in document.blocks { ScreenshotRendering.drawRestoration(patches[block.id], canvas: size, in: renderer.cgContext) }
+        }
+        let remains = zip(try bytes(cleared), try bytes(clean)).reduce(0) { $0 + (abs(Int($1.0) - Int($1.1)) > 14 ? 1 : 0) }
+        XCTAssertLessThan(remains, 60, "Letters were left behind")
+        let result = ScreenshotRendering.translatedImage(document, palette: ScreenshotRendering.palette(for: document), textScale: 1), drawn = try bytes(result)
+        func count(_ rows: Range<Int>, _ matches: (Int, Int, Int) -> Bool) -> Int {
+            var n = 0
+            for i in stride(from: rows.lowerBound * 3200, to: rows.upperBound * 3200, by: 4) where matches(Int(drawn[i]), Int(drawn[i + 1]), Int(drawn[i + 2])) { n += 1 }
+            return n
+        }
+        XCTAssertGreaterThan(count(40..<160) { r, g, b in r > 210 && g < 90 && b > 90 && b < 165 }, 1500, "Pink letters")
+        XCTAssertGreaterThan(count(40..<160) { r, g, b in min(r, g, b) > 235 }, 600, "Their white outline")
+        XCTAssertGreaterThan(count(280..<400) { r, g, b in r < 70 && g < 95 && b > 140 }, 1500, "Blue letters")
+        XCTAssertEqual(count(600..<760) { r, g, b in min(r, g, b) > 242 }, 100 * 160, accuracy: 600, "No white halo on the grey panel")
+        for (name, picture) in [("彩色字-原图", source), ("彩色字-擦除后", cleared), ("彩色字-译图", result)] {
+            let attachment = XCTAttachment(image: picture); attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
+        }
+    }
+
     func testPaletteMatchesTopAndBottomImageCoordinatesWithoutGrayMaterial() throws {
         let top = region()
         let bottom = RecognizedBlock(id: UUID(), original: "Bottom", translation: "底部", boundingBox: CGRect(x: 0.1, y: 0.2, width: 0.7, height: 0.04), confidence: 1)

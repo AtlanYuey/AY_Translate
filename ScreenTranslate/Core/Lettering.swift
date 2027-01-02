@@ -206,7 +206,9 @@ nonisolated struct LetteringAnalysis {
         let least = Float(glyphSize * glyphSize) * 0.12 / insideCount
         for bin in used where chroma(bin.tone) >= 64 && Self.distance(bin.tone, best) >= 80 && outline.map({ Self.distance(bin.tone, $0) >= 60 }) != false {
             let near = share(bin.tone, within: 36)
-            if near.inside > most, near.inside >= least, near.around * 4 < near.inside, !paper.contains(where: { Self.distance($0, bin.tone) < 75 }) { most = near.inside; mark = bin.tone }
+            if near.inside > most, near.inside >= least, near.around * 4 < near.inside, !paper.contains(where: { Self.distance($0, bin.tone) < 75 }),
+               // The soft edge of coloured letters is no colour of its own.
+               !(paper + (outline.map { [$0] } ?? [])).contains(where: { isBlend(bin.tone, best, $0) }) { most = near.inside; mark = bin.tone }
         }
         self.mark = mark
         func unit(_ tone: Tone) -> [Double] { [Double(tone.x) / 255, Double(tone.y) / 255, Double(tone.z) / 255] }
