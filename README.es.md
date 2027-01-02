@@ -47,8 +47,8 @@ AY Translate te deja elegir por separado los motores de reconocimiento y traducc
 
 | Función | Qué puedes hacer |
 | --- | --- |
-| Traducción sobre la imagen | Lee el resultado en la posición, el tamaño y la orientación del texto original, con el fondo reconstruido. En el manga, el texto se agrupa por bocadillos y admite japonés en vertical. |
-| Procesamiento local por defecto | Usa Apple Vision y la traducción de Apple sin cuenta ni clave de API. La primera vez, el sistema puede pedirte que descargues los modelos de idioma. En dispositivos con Apple Intelligence puedes activar **Traducir con Apple Intelligence**: el texto resulta más natural, aunque tarda más. |
+| Traducción sobre la imagen | Lee el resultado en la posición, el tamaño y la orientación del texto original, con el fondo reconstruido y el mismo color y contorno de letra. En el manga, el texto se agrupa por bocadillos y admite japonés en vertical. |
+| Procesamiento local por defecto | Usa Apple Vision, modelos integrados para el texto de manga y la traducción de Apple, sin cuenta ni clave de API. La primera vez, el sistema puede pedirte que descargues los modelos de idioma. En dispositivos con Apple Intelligence puedes activar **Traducir con Apple Intelligence**: el texto resulta más natural, aunque tarda más. |
 | Tipo de letra | Elige entre las fuentes de Apple, [AtlanYuey Sans](https://github.com/AtlanYuey/AY-Fonts) (incluida, también en versión redondeada) o importa tus archivos TTF, OTF y TTC. |
 | 45 proveedores de IA | OpenAI, Claude, Gemini, Grok, Mistral, DeepSeek, Qwen, Kimi, OpenRouter y muchos más, además de cualquier servicio compatible, incluidos los que alojes tú. |
 | Iniciar sesión con ChatGPT | Con un plan Go, Plus, Pro o Business basta con entrar en tu cuenta, sin clave de API. Es una función preliminar de OpenAI y puede cambiar. |

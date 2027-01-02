@@ -47,8 +47,8 @@ AY Translate 可以分别选择文字识别和翻译引擎，再把译文放回�
 
 | 功能 | 实际体验 |
 | --- | --- |
-| 原位翻译 | 结合原文的位置、字号和方向排版，并补好原文字后面的背景。翻译漫画时按气泡组织句子，支持竖排日文。 |
-| 默认在本机处理 | 使用 Apple Vision 和 Apple 翻译，无需账号或 API 密钥。首次使用可能需要下载语言模型。支持 Apple 智能的设备可以打开「用 Apple 智能翻译」，译文更通顺，但更慢。 |
+| 原位翻译 | 结合原文的位置、字号和方向排版，并补好原文字后面的背景，并保留文字颜色和描边。翻译漫画时按气泡组织句子，支持竖排日文。 |
+| 默认在本机处理 | 使用 Apple Vision、内置的漫画文字模型和 Apple 翻译，无需账号或 API 密钥。首次使用可能需要下载语言模型。支持 Apple 智能的设备可以打开「用 Apple 智能翻译」，译文更通顺，但更慢。 |
 | 译文字体 | 可用苹果字体、内置的 [AtlanYuey Sans](https://github.com/AtlanYuey/AY-Fonts) 黑体和圆体，或导入自己的 TTF、OTF、TTC 文件。 |
 | 45 家 AI 服务商 | OpenAI、Claude、Gemini、Grok、DeepSeek、通义千问、豆包、Kimi、智谱、腾讯混元、OpenRouter、硅基流动等，也可接入自建兼容接口。 |
 | 用 ChatGPT 会员登录 | Go、Plus、Pro、Business 会员登录自己的账号就能用，无需 API 密钥。这是 OpenAI 的预览功能，之后可能调整。 |

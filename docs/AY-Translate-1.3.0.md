@@ -1,6 +1,6 @@
 # AY Translate 1.3.0 开发记录
 
-开发版，只在开发分支上；`main` 停在 1.2.1，确认好用之后再合并。
+1.3.0 的做法、原因和测量结果。
 
 ## 本机识别（`VisionTextRecognizer`、`TextLineReader`、`TextLineDecoding`）
 

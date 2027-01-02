@@ -49,6 +49,7 @@ AY Translate 由 AtlanYuey 于 2026 年基于 [Translate Screen](https://github.
 - `ScreenTranslate/Core/AIUsage.swift`
 - `ScreenTranslate/Core/AnswerStream.swift`
 - `ScreenTranslate/Core/AppLocalization.swift`
+- `ScreenTranslate/Core/BackgroundFill.swift`
 - `ScreenTranslate/Core/BackgroundSampling.swift`
 - `ScreenTranslate/Core/BubbleDetector.swift`
 - `ScreenTranslate/Core/BubbleText.swift`
@@ -57,11 +58,14 @@ AY Translate 由 AtlanYuey 于 2026 年基于 [Translate Screen](https://github.
 - `ScreenTranslate/Core/EngineConfiguration.swift`
 - `ScreenTranslate/Core/InkLocator.swift`
 - `ScreenTranslate/Core/InterfaceLanguage.swift`
+- `ScreenTranslate/Core/Lettering.swift`
+- `ScreenTranslate/Core/LetteringRemoval.swift`
 - `ScreenTranslate/Core/OCRAssist.swift`
 - `ScreenTranslate/Core/OCRNoise.swift`
 - `ScreenTranslate/Core/OCRReconciler.swift`
 - `ScreenTranslate/Core/OCRResourcePolicy.swift`
 - `ScreenTranslate/Core/OpenAIClient.swift`
+- `ScreenTranslate/Core/OverlayArrangement.swift`
 - `ScreenTranslate/Core/PageTranslation.swift`
 - `ScreenTranslate/Core/PreferencesBridge.swift`
 - `ScreenTranslate/Core/ScreenReadingError.swift`
@@ -238,12 +242,14 @@ AY Translate 由 AtlanYuey 于 2026 年基于 [Translate Screen](https://github.
 - `Tests/ScreenTranslationCoreTests/Fixtures/Yomogi-Regular.ttf`
 - `Tests/ScreenTranslationCoreTests/Fixtures/landscape-title-gray-392x109.raw`
 - `Tests/ScreenTranslationCoreTests/GeometryAndPlanningTests.swift`
+- `Tests/ScreenTranslationCoreTests/LetteringTests.swift`
 - `Tests/ScreenTranslationCoreTests/LiveServiceTests.swift`
 - `Tests/ScreenTranslationCoreTests/MangaLetteringBenchmarkTests.swift`
 - `Tests/ScreenTranslationCoreTests/OCRNoiseTests.swift`
 - `Tests/ScreenTranslationCoreTests/OCRReconciliationTests.swift`
 - `Tests/ScreenTranslationCoreTests/OCRResourcePolicyTests.swift`
 - `Tests/ScreenTranslationCoreTests/OpenAIClientTests.swift`
+- `Tests/ScreenTranslationCoreTests/OverlayArrangementTests.swift`
 - `Tests/ScreenTranslationCoreTests/ParametersAndCoverageTests.swift`
 - `Tests/ScreenTranslationCoreTests/PreferencesBridgeTests.swift`
 - `Tests/ScreenTranslationCoreTests/RealPageBenchmarkTests.swift`
@@ -349,6 +355,7 @@ AY Translate 由 AtlanYuey 于 2026 年基于 [Translate Screen](https://github.
 - `docs/竖排识别与接口修复.md`
 - `tools/check-text-models.py`
 - `tools/convert-text-models.py`
+- `tools/draw-chaotic-lettering.py`
 - `tools/sign-shortcut.sh`
 
 新增资源的第三方来源及许可分别保留；品牌图标不表示与相应公司存在合作或背书关系。

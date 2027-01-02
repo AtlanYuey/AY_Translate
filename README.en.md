@@ -47,8 +47,8 @@ AY Translate lets you choose separate engines for text recognition and translati
 
 | Feature | What it does |
 | --- | --- |
-| In-place translation | Places translations using the position, size and direction of the original text, and fills in the background behind it. Manga dialogue is grouped by speech bubble, with support for vertical Japanese. |
-| On-device by default | Uses Apple Vision and Apple Translation without an account or API key. The system may need to download language models on first use. Devices with Apple Intelligence can turn on **Translate with Apple Intelligence** for more fluent but slower results. |
+| In-place translation | Places translations using the position, size and direction of the original text, fills in the background behind it, and keeps its colour and outline. Manga dialogue is grouped by speech bubble, with support for vertical Japanese. |
+| On-device by default | Uses Apple Vision, built-in models for manga text and Apple Translation without an account or API key. The system may need to download language models on first use. Devices with Apple Intelligence can turn on **Translate with Apple Intelligence** for more fluent but slower results. |
 | Translation font | Use Apple’s fonts, the built-in [AtlanYuey Sans](https://github.com/AtlanYuey/AY-Fonts) and its rounded design, or import your own TTF, OTF and TTC files. |
 | 45 AI providers | OpenAI, Claude, Gemini, Grok, Mistral, DeepSeek, Qwen, Doubao, Kimi, GLM, OpenRouter and more, plus any compatible or self-hosted service. |
 | Sign in with ChatGPT | Go, Plus, Pro and Business subscribers can sign in to their own account instead of using an API key. This is an OpenAI preview and may change. |

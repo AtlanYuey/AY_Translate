@@ -47,8 +47,8 @@ AY Translate에서는 문자 인식 엔진과 번역 엔진을 따로 선택하�
 
 | 기능 | 할 수 있는 일 |
 | --- | --- |
-| 이미지 위에 번역 표시 | 원문의 위치, 글자 크기, 방향에 맞춰 번역문을 배치하고 글자 뒤의 배경도 채웁니다. 만화 대사는 말풍선 단위로 묶고 세로로 쓰인 일본어도 지원합니다. |
-| 기본은 기기에서 처리 | Apple Vision과 Apple 번역을 사용합니다. 계정이나 API 키가 필요 없으며, 처음 사용할 때 언어 모델을 내려받아야 할 수 있습니다. Apple Intelligence를 지원하는 기기에서는 **Apple Intelligence로 번역**을 켤 수 있습니다. 더 자연스럽지만 속도는 느립니다. |
+| 이미지 위에 번역 표시 | 원문의 위치, 글자 크기, 방향에 맞춰 번역문을 배치하고 글자 뒤의 배경도 채웁니다. 글자 색과 테두리도 그대로 유지합니다. 만화 대사는 말풍선 단위로 묶고 세로로 쓰인 일본어도 지원합니다. |
+| 기본은 기기에서 처리 | Apple Vision, 내장 만화 글자 인식 모델, Apple 번역을 사용합니다. 계정이나 API 키가 필요 없으며, 처음 사용할 때 언어 모델을 내려받아야 할 수 있습니다. Apple Intelligence를 지원하는 기기에서는 **Apple Intelligence로 번역**을 켤 수 있습니다. 더 자연스럽지만 속도는 느립니다. |
 | 번역 글꼴 | Apple 글꼴, 내장된 [AtlanYuey Sans](https://github.com/AtlanYuey/AY-Fonts)(둥근 글꼴 포함), 직접 가져온 TTF·OTF·TTC 파일 중에서 고를 수 있습니다. |
 | AI 제공업체 45곳 | OpenAI, Claude, Gemini, Grok, Mistral, DeepSeek, Qwen, Kimi, OpenRouter 등이 내장되어 있으며, 직접 운영하는 호환 API도 연결할 수 있습니다. |
 | ChatGPT로 로그인 | Go, Plus, Pro, Business 요금제를 쓴다면 본인 계정으로 로그인해 바로 사용할 수 있습니다. API 키는 필요 없습니다. OpenAI의 미리보기 기능이므로 나중에 바뀔 수 있습니다. |
