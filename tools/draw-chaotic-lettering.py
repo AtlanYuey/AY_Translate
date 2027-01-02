@@ -166,7 +166,7 @@ def draw(number):
         for t in texts:
             if max(0, min(place[2], t["box"][2]) - max(place[0], t["box"][0])) * max(0, min(place[3], t["box"][3]) - max(place[1], t["box"][1])): t["stacked"] = stacked = True
         taken.append(place)
-        texts.append(dict(text=text, box=place, kind=kind, size=size, bubble=bubble, stacked=stacked, vertical=vertical, chaos=chaos, turned=abs(style["turn"]) > 4,
+        texts.append(dict(text=text, box=place, kind=kind, size=size, bubble=bubble, stacked=stacked, vertical=vertical, lines=math.ceil(len(text) / math.ceil(len(text) / style["columns"])), chaos=chaos, turned=abs(style["turn"]) > 4,
                           jump=style["jump"], mixed=style["mixed"], rough=style["rough"], fill=color, edge=None if bubble else edge))
     return page, texts
 

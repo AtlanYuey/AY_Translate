@@ -14,7 +14,7 @@ nonisolated enum BackgroundFill {
         guard hole.contains(true) else { return 0 }
         var even = false
         let ground = pixels.withUnsafeBufferPointer { bytes -> Tone? in
-            guard let ground = ground(bytes, width: width, height: height, hole: hole, glyphs: glyphs) else { return nil }
+            guard let ground = commonest(bytes, width: width, height: height, hole: hole, glyphs: glyphs) else { return nil }
             func apart(_ i: Int) -> Float { LetteringAnalysis.distance(LetteringAnalysis.tone(bytes, i), ground) }
             let inside = LetteringAnalysis.zones(width: width, height: height, glyphs: glyphs, glyphSize: 0, neighbors: [])
             var same = 0, close = 0, known = 0
@@ -71,7 +71,7 @@ nonisolated enum BackgroundFill {
     }
 
     /// The commonest colour between the letters.
-    static func ground(_ pixels: UnsafeBufferPointer<UInt8>, width: Int, height: Int, hole: [Bool], glyphs: [CGRect]) -> Tone? {
+    static func commonest(_ pixels: UnsafeBufferPointer<UInt8>, width: Int, height: Int, hole: [Bool], glyphs: [CGRect]) -> Tone? {
         let zones = LetteringAnalysis.zones(width: width, height: height, glyphs: glyphs, glyphSize: 0, neighbors: [])
         var counts = [Int: (sum: Tone, count: Float)]()
         for i in zones.indices where zones[i] == 1 && !hole[i] {
