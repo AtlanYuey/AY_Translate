@@ -278,20 +278,26 @@ final class ScreenTranslateUITests: XCTestCase {
         // iOS 26 gives title labels the identifier "cellTitleLabel". Match the
         // activity cell's accessibility label, rather than treating its title
         // as an identifier or searching for an unrelated navigation button.
-        let shareCell = app.cells.matching(NSPredicate(format: "label == %@", "AY Translate")).firstMatch
+        // iOS 27 shows the cells a moment before it labels them, so the title
+        // inside the cell counts as well.
+        let named = NSPredicate(format: "label == %@", "AY Translate")
+        let labelled = app.cells.matching(named).firstMatch
+        let titled = app.cells.matching(identifier: "shareCell").containing(named).firstMatch
         // The first system sharing process can display an entirely empty
         // RemoteContainerView while launching on a cold hosted simulator.
         // Swiping that placeholder does not test extension discovery. Require
         // real app-row content before looking for our particular extension.
-        guard wait(120, until: { shareCell.exists || app.cells["shareCell"].firstMatch.exists }) else {
+        guard wait(120, until: { labelled.exists || app.cells["shareCell"].firstMatch.exists }) else {
             failWithScreenshot(app, name: "系统分享面板未加载应用列表")
             return false
         }
         for _ in 0..<5 {
-            if shareCell.waitForExistence(timeout: 2), shareCell.isHittable { shareCell.tap(); return true }
+            var found: XCUIElement?
+            if wait(5, until: { found = [labelled, titled].first { $0.exists && $0.isHittable }; return found != nil }), let found { found.tap(); return true }
+            // A row that is still moving into place cannot be swiped.
             let appRow = app.scrollViews.containing(.cell, identifier: "shareCell").firstMatch
-            if appRow.exists { appRow.swipeLeft() }
-            else { app.swipeUp() }
+            if !appRow.exists { app.swipeUp() }
+            else if wait(10, until: { appRow.isHittable }) { appRow.swipeLeft() }
         }
         XCTFail("Share extension was not discoverable in the system app row.\n" + app.debugDescription)
         return false
