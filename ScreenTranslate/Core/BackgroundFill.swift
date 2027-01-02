@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 /// Paints over removed letters with what surrounds them: a smooth continuation
 /// on plain or shaded paper, real pieces of the surroundings on artwork.
