@@ -42,28 +42,26 @@ nonisolated enum TextInkRestoration {
         return result
     }
 
-    /// Remove lettering that stands as islands on a plain background: the
-    /// usual case inside speech bubbles and on flat or softly shaded areas.
-    /// The background is estimated from the band just around the text; every
-    /// connected patch that differs from it (dark fill, white outline and
-    /// antialiased fringe together), lies in the text box and is completely
-    /// surrounded by background is cleared. Anything reaching the edge of
-    /// the search window (bubble outlines, panel borders, artwork) is kept.
+    /// Lettering that stands as islands on a plain background: the usual case
+    /// inside speech bubbles and on flat or softly shaded areas. The background
+    /// is estimated from the band just around the text; every connected patch
+    /// that differs from it (dark fill, white outline and antialiased fringe
+    /// together), lies in the text box and is completely surrounded by
+    /// background belongs to the mask. Anything reaching the edge of the search
+    /// window (bubble outlines, panel borders, artwork) does not.
     /// `source` is the text box in pixel coordinates (top-left origin);
     /// `slack` widens it, in glyph sizes, for marks that belong to the text.
-    /// Returns the input unchanged when the surroundings are not plain.
-    static func removingIslands(pixels: [UInt8], width: Int, height: Int, source: CGRect, glyphSize: Double, slack: Double = 0.3,
-                                neighbors: [CGRect] = []) -> Patch {
-        let unchanged = Patch(pixels: pixels, width: width, height: height, changedPixels: 0)
+    /// Returns nil when the surroundings are not plain.
+    static func islands(pixels: [UInt8], width: Int, height: Int, source: CGRect, glyphSize: Double, slack: Double = 0.3, neighbors: [CGRect] = []) -> [Bool]? {
         guard width > 4, height > 4, width * height <= 1_000_000, pixels.count == width * height * 4,
-              source.width >= 2, source.height >= 2, glyphSize.isFinite else { return unchanged }
+              source.width >= 2, source.height >= 2, glyphSize.isFinite else { return nil }
         let glyph = max(4, glyphSize)
         func clamped(_ rect: CGRect) -> (x0: Int, y0: Int, x1: Int, y1: Int) {
             (max(0, Int(rect.minX.rounded(.down))), max(0, Int(rect.minY.rounded(.down))),
              min(width - 1, Int(rect.maxX.rounded(.up)) - 1), min(height - 1, Int(rect.maxY.rounded(.up)) - 1))
         }
         let box = clamped(source)
-        guard box.x0 <= box.x1, box.y0 <= box.y1 else { return unchanged }
+        guard box.x0 <= box.x1, box.y0 <= box.y1 else { return nil }
         var luminance = [UInt8](repeating: 0, count: width * height)
         for index in luminance.indices {
             let pixel = index * 4
@@ -83,7 +81,7 @@ nonisolated enum TextInkRestoration {
             if x < box.x0 || x > box.x1 || y < box.y0 || y > box.y1 { outer[bin] += 1; outerCount += 1 }
             else { inner[bin] += 1; innerCount += 1 }
         } }
-        guard innerCount >= 12, outerCount >= 12 else { return unchanged }
+        guard innerCount >= 12, outerCount >= 12 else { return nil }
         func share(_ histogram: [Int], _ bin: Int, _ total: Int) -> Double {
             var sum = 0
             for b in max(0, bin - 1)...min(31, bin + 1) { sum += histogram[b] }
@@ -94,16 +92,14 @@ nonisolated enum TextInkRestoration {
             guard share(inner, bin, innerCount) >= 0.12 else { break }
             if share(outer, bin, outerCount) >= 0.2 { mode = bin; break }
         }
-        guard let mode else { return unchanged }
-        var toneSum = 0, toneCount = 0, red = 0, green = 0, blue = 0
+        guard let mode else { return nil }
+        var toneSum = 0, toneCount = 0
         for y in band.y0...band.y1 { for x in band.x0...band.x1 {
             let value = Int(luminance[y * width + x])
             guard abs(value / 8 - mode) <= 1 else { continue }
-            let pixel = (y * width + x) * 4
             toneSum += value; toneCount += 1
-            red += Int(pixels[pixel]); green += Int(pixels[pixel + 1]); blue += Int(pixels[pixel + 2])
         } }
-        guard toneCount > 0 else { return unchanged }
+        guard toneCount > 0 else { return nil }
         let background = toneSum / toneCount
         let tolerance = 38
         func differs(_ index: Int) -> Bool { abs(Int(luminance[index]) - background) > tolerance }
@@ -154,7 +150,7 @@ nonisolated enum TextInkRestoration {
         } }
         // Lettering never covers most of its own box.
         let boxArea: Int = (box.x1 - box.x0 + 1) * (box.y1 - box.y0 + 1)
-        guard removed > 0, removed * 10 <= boxArea * 7 else { return unchanged }
+        guard removed > 0, removed * 10 <= boxArea * 7 else { return nil }
         // Take the antialiased fringe with the strokes.
         for _ in 0..<2 {
             var grown: [Int] = []
@@ -168,43 +164,9 @@ nonisolated enum TextInkRestoration {
             } }
             for index in grown { state[index] = 2 }
         }
-        // A very even background is filled with its exact tone; a shaded one
-        // is interpolated from the nearest background in eight directions.
-        var even = 0, similar = 0
-        for y in band.y0...band.y1 { for x in band.x0...band.x1 where !differs(y * width + x) {
-            similar += 1
-            if abs(Int(luminance[y * width + x]) - background) <= 10 { even += 1 }
-        } }
-        let flat = even * 20 >= similar * 17
-        let tone = [UInt8(red / toneCount), UInt8(green / toneCount), UInt8(blue / toneCount)]
-        let directions = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)]
-        let steps = Int(glyph * 2.5) + 8
-        var output = pixels, changed = 0
-        for wy in 0..<wh { for wx in 0..<ww where state[wy * ww + wx] == 2 {
-            let x = wx + window.x0, y = wy + window.y0, target = (y * width + x) * 4
-            changed += 1
-            var weight = 0.0, sums = [0.0, 0.0, 0.0], found = 0
-            if !flat {
-                for (dx, dy) in directions {
-                    for step in 1...steps {
-                        let sx = wx + dx * step, sy = wy + dy * step
-                        guard sx >= 0, sx < ww, sy >= 0, sy < wh else { break }
-                        guard state[sy * ww + sx] == 0 else { continue }
-                        let sample = ((sy + window.y0) * width + sx + window.x0) * 4
-                        let w = 1.0 / Double(step * step)
-                        for c in 0..<3 { sums[c] += Double(pixels[sample + c]) * w }
-                        weight += w; found += 1
-                        break
-                    }
-                }
-            }
-            if found >= 2 {
-                for c in 0..<3 { output[target + c] = UInt8(min(255, max(0, (sums[c] / weight).rounded()))) }
-            } else {
-                for c in 0..<3 { output[target + c] = tone[c] }
-            }
-        } }
-        return Patch(pixels: output, width: width, height: height, changedPixels: changed)
+        var hole = [Bool](repeating: false, count: width * height)
+        for wy in 0..<wh { for wx in 0..<ww where state[wy * ww + wx] == 2 { hole[(wy + window.y0) * width + wx + window.x0] = true } }
+        return hole
     }
 
     /// `widerRetry` re-estimates the background once at 1.5× the radius when

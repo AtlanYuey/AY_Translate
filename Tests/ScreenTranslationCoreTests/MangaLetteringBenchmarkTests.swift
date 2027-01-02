@@ -137,7 +137,7 @@ final class MangaLetteringBenchmarkTests: XCTestCase {
         let blocks = try await VisionTextRecognizer.recognize(image, language: "ja")
         let planned = TranslationPlanner.paragraphs(blocks)
         for block in planned {
-            print("BENCH lettering block ink=\(block.inkColor.map { $0.map { String(format: "%.2f", $0) }.joined(separator: ",") } ?? "none") text=\(block.original)")
+            print("BENCH lettering block ink=\((block.lettering?.fill).map { $0.map { String(format: "%.2f", $0) }.joined(separator: ",") } ?? "none") text=\(block.original)")
         }
         let all = planned.map { normalized($0.original) }.joined()
         print("BENCH lettering found brown=\(all.contains("楽しかった")) blue=\(all.contains("そうですね")) eh=\(all.contains("えっ")) haa=\(all.contains("はぁ"))")

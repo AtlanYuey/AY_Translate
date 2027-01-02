@@ -474,6 +474,7 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/iPadDerivedData" -resultBundlePath "$RUNNER_TEMP/iPadResults.xcresult" \
             -only-testing:ScreenTranslateUITests/ScreenTranslateUITests/testInterfaceAdaptsToPortraitAndLandscape \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 600 \
+            SWIFT_OPTIMIZATION_LEVEL=-O SWIFT_COMPILATION_MODE=wholemodule \
             CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM="" \
             2>&1 | tee "$RUNNER_TEMP/ipad-tests.log"
       - name: Export layout screenshots
@@ -523,6 +524,7 @@ jobs:
             -configuration Debug -destination "$DESTINATION" -parallel-testing-enabled NO -jobs 3 \
             -derivedDataPath "$RUNNER_TEMP/MinimumDerivedData" -resultBundlePath "$RUNNER_TEMP/MinimumResults.xcresult" \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 600 \
+            SWIFT_OPTIMIZATION_LEVEL=-O SWIFT_COMPILATION_MODE=wholemodule \
             CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM="" \
             2>&1 | tee "$RUNNER_TEMP/minimum-tests.log"
       - name: Export screenshots

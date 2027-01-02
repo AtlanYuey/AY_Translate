@@ -25,14 +25,14 @@ nonisolated struct RecognizedBlock: Identifiable, Hashable, Sendable {
     /// The enclosing dialogue bubble's usable area (Vision-normalized). Lines
     /// sharing a bubble are translated together and laid out in this area.
     var container: CGRect? = nil
-    /// Distinct lettering colour (RGB 0–1) when the text is not black/grey.
-    var inkColor: [Double]? = nil
+    /// The colours the original text is set in, where they could be told.
+    var lettering: Lettering? = nil
 
     /// The same place with a corrected reading.
     func reading(_ text: String) -> RecognizedBlock {
         RecognizedBlock(id: id, original: text, translation: text, boundingBox: boundingBox, confidence: confidence, placement: placement,
                         sourceLineHeight: sourceLineHeight, flow: flow, sourceColumnWidth: sourceColumnWidth, sourceGlyphBoxes: sourceGlyphBoxes,
-                        container: container, inkColor: inkColor)
+                        container: container, lettering: lettering)
     }
 
     func shouldOverlay(showUnchanged: Bool) -> Bool {
@@ -203,7 +203,7 @@ nonisolated enum OCRAlignment {
             if corrects, let index {
                 used.insert(anchors[index].id)
                 let anchor = anchors[index]
-                blocks[index] = RecognizedBlock(id: anchor.id, original: text, translation: text, boundingBox: anchor.boundingBox, confidence: anchor.confidence, sourceLineHeight: anchor.originalLineHeight, flow: anchor.flow, sourceColumnWidth: anchor.sourceColumnWidth, sourceGlyphBoxes: anchor.sourceGlyphBoxes, container: anchor.container, inkColor: anchor.inkColor)
+                blocks[index] = RecognizedBlock(id: anchor.id, original: text, translation: text, boundingBox: anchor.boundingBox, confidence: anchor.confidence, sourceLineHeight: anchor.originalLineHeight, flow: anchor.flow, sourceColumnWidth: anchor.sourceColumnWidth, sourceGlyphBoxes: anchor.sourceGlyphBoxes, container: anchor.container, lettering: anchor.lettering)
             } else if let first = unread.first {
                 // The model's reading takes the verified local position.
                 for index in unread { used.insert(anchors[index].id) }

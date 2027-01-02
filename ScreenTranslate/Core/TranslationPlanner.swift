@@ -69,7 +69,7 @@ nonisolated enum TranslationPlanner {
                 flow: vertical ? .vertical : .horizontal,
                 sourceColumnWidth: vertical ? median(ordered.filter { $0.flow == .vertical }.map(\.originalColumnWidth)) : nil,
                 sourceGlyphBoxes: ordered.flatMap { $0.sourceGlyphBoxes ?? [$0.boundingBox] },
-                container: group.container, inkColor: ordered.compactMap(\.inkColor).first)
+                container: group.container, lettering: Lettering.joined(ordered.map(\.lettering)))
         }
         // Reading order: top band first; vertical (manga) bubbles right to left.
         return merged.sorted { a, b in
@@ -96,7 +96,7 @@ nonisolated enum TranslationPlanner {
                 let prefix = previous.original.hasSuffix("-") ? String(group.original.dropLast()) : group.original
                 let text = prefix + joiner + block.original
                 let lineHeight = (group.originalLineHeight * CGFloat(lineCount) + block.originalLineHeight) / CGFloat(lineCount + 1)
-                result[result.count - 1] = RecognizedBlock(id: group.id, original: text, translation: text, boundingBox: group.boundingBox.union(block.boundingBox), confidence: min(group.confidence, block.confidence), sourceLineHeight: lineHeight, sourceGlyphBoxes: (group.sourceGlyphBoxes ?? [group.boundingBox]) + (block.sourceGlyphBoxes ?? [block.boundingBox]))
+                result[result.count - 1] = RecognizedBlock(id: group.id, original: text, translation: text, boundingBox: group.boundingBox.union(block.boundingBox), confidence: min(group.confidence, block.confidence), sourceLineHeight: lineHeight, sourceGlyphBoxes: (group.sourceGlyphBoxes ?? [group.boundingBox]) + (block.sourceGlyphBoxes ?? [block.boundingBox]), lettering: Lettering.joined([group.lettering, block.lettering]))
                 lineCount += 1
             } else {
                 result.append(block)
@@ -125,12 +125,12 @@ nonisolated enum TranslationPlanner {
                     && min(previous.originalColumnWidth, candidate.originalColumnWidth) / max(0.0001, width) >= 0.6
                     && !"。！？!?".contains(previous.original.last ?? " ")
                     // Hand-lettered pages colour each speaker differently.
-                    && !BackgroundSampling.inksDiffer(previous.inkColor, candidate.inkColor)
+                    && !BackgroundSampling.inksDiffer(previous.lettering?.color, candidate.lettering?.color)
             }), count < 8 {
                 let next = remaining.remove(at: index)
                 let text = group.original + "\n" + next.original
                 let columnWidth = (group.originalColumnWidth * count + next.originalColumnWidth) / (count + 1)
-                group = RecognizedBlock(id: group.id, original: text, translation: text, boundingBox: group.boundingBox.union(next.boundingBox), confidence: min(group.confidence, next.confidence), sourceLineHeight: min(group.originalLineHeight, next.originalLineHeight), flow: .vertical, sourceColumnWidth: columnWidth, sourceGlyphBoxes: (group.sourceGlyphBoxes ?? [group.boundingBox]) + (next.sourceGlyphBoxes ?? [next.boundingBox]), inkColor: group.inkColor ?? next.inkColor)
+                group = RecognizedBlock(id: group.id, original: text, translation: text, boundingBox: group.boundingBox.union(next.boundingBox), confidence: min(group.confidence, next.confidence), sourceLineHeight: min(group.originalLineHeight, next.originalLineHeight), flow: .vertical, sourceColumnWidth: columnWidth, sourceGlyphBoxes: (group.sourceGlyphBoxes ?? [group.boundingBox]) + (next.sourceGlyphBoxes ?? [next.boundingBox]), lettering: Lettering.joined([group.lettering, next.lettering]))
                 previous = next; count += 1
             }
             result.append(group)

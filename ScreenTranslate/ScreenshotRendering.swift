@@ -282,9 +282,7 @@ enum ScreenshotRendering {
         }
         guard rendered else { return [:] }
         return Dictionary(uniqueKeysWithValues: blocks.filter { $0.placement == .overlay }.map { block in
-            var color = BackgroundSampling.sample(pixels: bytes, width: width, height: height, region: block.boundingBox)
-            color.ink = block.inkColor ?? BackgroundSampling.ink(pixels: bytes, width: width, height: height, region: block.boundingBox, background: color)
-            return (block.id, color)
+            (block.id, BackgroundSampling.sample(pixels: bytes, width: width, height: height, region: block.boundingBox))
         })
     }
 
@@ -357,16 +355,9 @@ enum ScreenshotRendering {
         func local(_ box: CGRect) -> CGRect {
             CGRect(x: (box.minX * width - rect.minX) * sx, y: ((1 - box.maxY) * height - rect.minY) * sy, width: box.width * width * sx, height: box.height * height * sy)
         }
-        let glyphs = (block.sourceGlyphBoxes ?? [block.boundingBox]).map { local($0).insetBy(dx: -1, dy: -1) }
-        // Lettering on a plain background (speech bubbles, flat or softly
-        // shaded areas) is cleared as whole islands, leaving clean paper and
-        // intact outlines. Only textured surroundings use per-pixel repair,
-        // which near a bubble's edge would smear the outside tone inwards.
-        let glyphSize = font * min(sx, sy)
-        let cleared = TextInkRestoration.removingIslands(pixels: bytes, width: w, height: h, source: local(block.boundingBox), glyphSize: glyphSize,
-                                                         slack: block.container == nil ? 0.3 : 0.8, neighbors: neighbors.map(local))
-        let patch = cleared.changedPixels > 0 ? cleared
-            : TextInkRestoration.restore(pixels: bytes, width: w, height: h, glyphs: glyphs, glyphSize: glyphSize)
+        let patch = LetteringRemoval.clear(pixels: bytes, width: w, height: h, source: local(block.boundingBox),
+                                           glyphs: (block.sourceGlyphBoxes ?? [block.boundingBox]).map(local), glyphSize: font * min(sx, sy),
+                                           neighbors: neighbors.map(local), paper: block.container != nil)
         guard patch.changedPixels > 0, !Task.isCancelled else { return nil }
         let transparent = TextInkRestoration.compositingPixels(original: bytes, patch: patch)
         guard let provider = CGDataProvider(data: Data(transparent) as CFData),
@@ -376,15 +367,14 @@ enum ScreenshotRendering {
         return RestoredRegion(image: restored, rect: CGRect(x: rect.minX / width, y: rect.minY / height, width: rect.width / width, height: rect.height / height))
     }
 
-    /// Natural style keeps a hand-lettered page's speaker colours; black or
-    /// grey lettering and dark backgrounds keep the high-contrast rule.
-    static func textColor(_ background: SampledColor, appearance: TranslationAppearance) -> UIColor {
-        if appearance == .readable { return .white }
-        if appearance == .natural, background.usesDarkText, let ink = background.ink, ink.count == 3 {
-            let color = BackgroundSampling.readableInk(ink, on: background)
-            return UIColor(red: color[0], green: color[1], blue: color[2], alpha: 1)
+    /// The colours to draw a translation in. Natural style keeps those of the
+    /// original text; the other styles use plain contrast.
+    static func lettering(for block: RecognizedBlock, on background: SampledColor, appearance: TranslationAppearance) -> Lettering {
+        switch appearance {
+        case .natural: Lettering.replacing(block.lettering, on: background)
+        case .readable: Lettering(fill: [1, 1, 1], outline: [0, 0, 0])
+        case .minimal: Lettering.replacing(nil, on: background)
         }
-        return background.usesDarkText ? .black : .white
     }
 
     static func drawRestoration(_ restored: RestoredRegion?, canvas: CGSize, in context: CGContext) {
@@ -427,7 +417,7 @@ enum ScreenshotRendering {
                 guard let layout = layouts[block.id] else { continue }
                 guard layout.canRender else { continue } // Keep the original intact rather than paint a fragment/ellipsis.
                 let color = palette[block.id] ?? SampledColor(red: 1, green: 1, blue: 1)
-                drawText(block.translation, layout: layout, color: textColor(color, appearance: .natural),
+                drawText(block.translation, layout: layout, lettering: lettering(for: block, on: color, appearance: .natural),
                          isRTL: document.target.isRightToLeft, in: renderer.cgContext)
             }
         }
@@ -435,34 +425,46 @@ enum ScreenshotRendering {
 
     /// Shared by the interactive Canvas and exported image, so neither path can
     /// silently substitute a fixed font or truncate a vertical translation.
-    static func drawText(_ text: String, layout: TextLayout, color: UIColor, isRTL: Bool, in context: CGContext) {
+    static func drawText(_ text: String, layout: TextLayout, lettering: Lettering, isRTL: Bool, in context: CGContext) {
         guard layout.canRender else { return }
         context.saveGState()
         context.clip(to: layout.textRect.insetBy(dx: -layout.fontSize * 0.08, dy: -layout.fontSize * 0.08))
         UIGraphicsPushContext(context)
+        func color(_ tone: [Double]) -> UIColor { UIColor(red: tone[0], green: tone[1], blue: tone[2], alpha: 1) }
         let font = OverlayTypeface.font(layout.fontSize)
-        let outline: UIColor = color == .white ? .black : .white
-        let ink: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
-        func draw(_ attributes: [NSAttributedString.Key: Any]) {
+        let fill = color(lettering.fill), mark = lettering.mark.map(color)
+        func inked(_ text: String, _ paragraph: NSParagraphStyle? = nil) -> NSMutableAttributedString {
+            var base: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: fill]
+            if let paragraph { base[.paragraphStyle] = paragraph }
+            let result = NSMutableAttributedString(string: text, attributes: base)
+            guard let mark else { return result }
+            for index in text.indices where Lettering.marks.contains(text[index]) {
+                result.addAttribute(.foregroundColor, value: mark, range: NSRange(index...index, in: text))
+            }
+            return result
+        }
+        // A single negative strokeWidth fills first, then paints a centered
+        // outline over the glyph. At small image-relative sizes that can erase
+        // thin CJK strokes. Paint the outline first and the intact fill last.
+        let outline: [NSAttributedString.Key: Any] = [.strokeColor: color(lettering.outline ?? [1, 1, 1]), .strokeWidth: 10]
+        for outlined in [true, false] {
+            func prepared(_ text: NSMutableAttributedString) -> NSAttributedString {
+                if outlined { text.addAttributes(outline, range: NSRange(location: 0, length: text.length)) }
+                return text
+            }
             if let vertical = layout.vertical {
                 for glyph in vertical.glyphs {
-                    let size = (glyph.text as NSString).size(withAttributes: ink)
-                    (glyph.text as NSString).draw(at: CGPoint(x: layout.textRect.minX + glyph.center.x - size.width / 2,
-                        y: layout.textRect.minY + glyph.center.y - size.height / 2), withAttributes: attributes)
+                    let text = inked(glyph.text), size = text.size()
+                    prepared(text).draw(at: CGPoint(x: layout.textRect.minX + glyph.center.x - size.width / 2,
+                                                    y: layout.textRect.minY + glyph.center.y - size.height / 2))
                 }
             } else {
                 let paragraph = NSMutableParagraphStyle()
                 paragraph.alignment = layout.centered ? .center : (isRTL ? .right : .left)
                 paragraph.lineBreakMode = .byWordWrapping
-                (text as NSString).draw(with: layout.textRect, options: [.usesLineFragmentOrigin, .usesFontLeading],
-                    attributes: attributes.merging([.paragraphStyle: paragraph]) { _, new in new }, context: nil)
+                prepared(inked(text, paragraph)).draw(with: layout.textRect, options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
             }
         }
-        // A single negative strokeWidth fills first, then paints a centered
-        // outline over the glyph. At small image-relative sizes that can erase
-        // thin CJK strokes. Paint the outline first and the intact fill last.
-        draw(ink.merging([.strokeColor: outline, .strokeWidth: 10]) { _, new in new })
-        draw(ink)
         UIGraphicsPopContext()
         context.restoreGState()
     }

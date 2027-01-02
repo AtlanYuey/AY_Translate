@@ -111,9 +111,17 @@ final class IslandRemovalTests: XCTestCase {
     }
     private let textBox = CGRect(x: 64, y: 58, width: 33, height: 80)
 
+    private func removingIslands(pixels: [UInt8], width: Int, height: Int, source: CGRect, glyphSize: Double, slack: Double = 0.3, neighbors: [CGRect] = []) -> TextInkRestoration.Patch {
+        var result = pixels, changed = 0
+        if let hole = TextInkRestoration.islands(pixels: pixels, width: width, height: height, source: source, glyphSize: glyphSize, slack: slack, neighbors: neighbors) {
+            changed = BackgroundFill.fill(&result, width: width, height: height, hole: hole, glyphs: [source], glyphSize: glyphSize, paper: true)
+        }
+        return TextInkRestoration.Patch(pixels: result, width: width, height: height, changedPixels: changed)
+    }
+
     func testBubbleLetteringIsClearedToCleanPaperAndTheOutlineSurvives() {
         let source = bubblePage()
-        let patch = TextInkRestoration.removingIslands(pixels: source, width: width, height: height, source: textBox, glyphSize: 28, slack: 0.8)
+        let patch = removingIslands(pixels: source, width: width, height: height, source: textBox, glyphSize: 28, slack: 0.8)
         XCTAssertGreaterThan(patch.changedPixels, 800)
         for y in 0..<height { for x in 0..<width {
             let dx = Double(x - 80) / 46, dy = Double(y - 100) / 76
@@ -129,7 +137,7 @@ final class IslandRemovalTests: XCTestCase {
         func set(_ x: Int, _ y: Int, _ value: UInt8) { let i = (y * width + x) * 4; pixels[i] = value; pixels[i + 1] = value; pixels[i + 2] = value }
         for y in 0..<height { for x in 0..<width { set(x, y, UInt8(120 + x / 8)) } }
         for y in 70..<130 { for x in 50..<110 where (x - 50) % 20 < 14 { set(x, y, (x - 50) % 20 < 3 || (x - 50) % 20 > 10 || y < 73 || y > 126 ? 255 : 5) } }
-        let patch = TextInkRestoration.removingIslands(pixels: pixels, width: width, height: height, source: CGRect(x: 48, y: 68, width: 64, height: 64), glyphSize: 30)
+        let patch = removingIslands(pixels: pixels, width: width, height: height, source: CGRect(x: 48, y: 68, width: 64, height: 64), glyphSize: 30)
         XCTAssertGreaterThan(patch.changedPixels, 2000)
         for y in 70..<130 { for x in 50..<110 {
             XCTAssertEqual(Int(patch.pixels[(y * width + x) * 4]), 120 + x / 8, accuracy: 6, "Fill follows the shading at \(x),\(y)")
@@ -141,9 +149,9 @@ final class IslandRemovalTests: XCTestCase {
         var pixels = [UInt8](repeating: 235, count: width * height * 4)
         for top in [64, 80] { for y in top..<(top + 8) { for x in 40..<120 where (x - 40) % 10 < 3 { for c in 0..<3 { pixels[(y * width + x) * 4 + c] = 10 } } } }
         let line = CGRect(x: 36, y: 71, width: 88, height: 22), above = CGRect(x: 36, y: 57, width: 88, height: 19)
-        let alone = TextInkRestoration.removingIslands(pixels: pixels, width: width, height: height, source: line, glyphSize: 22)
+        let alone = removingIslands(pixels: pixels, width: width, height: height, source: line, glyphSize: 22)
         XCTAssertGreaterThan(alone.pixels[(68 * width + 41) * 4], 200, "The widened box reaches the line above")
-        let patch = TextInkRestoration.removingIslands(pixels: pixels, width: width, height: height, source: line, glyphSize: 22, neighbors: [above])
+        let patch = removingIslands(pixels: pixels, width: width, height: height, source: line, glyphSize: 22, neighbors: [above])
         for y in 56..<72 { for x in 36..<124 { XCTAssertEqual(patch.pixels[(y * width + x) * 4], pixels[(y * width + x) * 4]) } }
         for y in 80..<88 { for x in 40..<120 { XCTAssertEqual(Int(patch.pixels[(y * width + x) * 4]), 235, accuracy: 3) } }
     }
@@ -156,7 +164,7 @@ final class IslandRemovalTests: XCTestCase {
         for y in 84..<96 { for x in 60..<100 where x % 8 < 5 { set(x, y, 10) } }
         for y in 80..<96 { for x in 112..<128 { set(x, y, 30) } }
         let box = CGRect(x: 58, y: 82, width: 44, height: 16)
-        let patch = TextInkRestoration.removingIslands(pixels: pixels, width: width, height: height, source: box, glyphSize: 14)
+        let patch = removingIslands(pixels: pixels, width: width, height: height, source: box, glyphSize: 14)
         XCTAssertGreaterThan(patch.pixels[(90 * width + 62) * 4], 245, "Lettering is cleared")
         XCTAssertEqual(patch.pixels[(100 * width + 80) * 4], 20, "A rule crossing the window is not lettering")
         XCTAssertEqual(patch.pixels[(88 * width + 120) * 4], 30, "A neighbouring icon outside the text box stays")
@@ -164,14 +172,14 @@ final class IslandRemovalTests: XCTestCase {
         var noise = [UInt8](repeating: 255, count: width * height * 4)
         var seed: UInt32 = 7
         for i in 0..<(width * height) { seed = seed &* 1_664_525 &+ 1_013_904_223; let v = UInt8(seed >> 24); noise[i * 4] = v; noise[i * 4 + 1] = v; noise[i * 4 + 2] = v }
-        XCTAssertEqual(TextInkRestoration.removingIslands(pixels: noise, width: width, height: height, source: box, glyphSize: 14).changedPixels, 0)
+        XCTAssertEqual(removingIslands(pixels: noise, width: width, height: height, source: box, glyphSize: 14).changedPixels, 0)
     }
 
     func testAWholeBubbleIsNeverTreatedAsOneIsland() {
         // The box is judged from inside: paper is the background even when
         // the bubble is smaller than the search window around the text.
         let source = bubblePage()
-        let patch = TextInkRestoration.removingIslands(pixels: source, width: width, height: height, source: CGRect(x: 40, y: 30, width: 80, height: 140), glyphSize: 28)
+        let patch = removingIslands(pixels: source, width: width, height: height, source: CGRect(x: 40, y: 30, width: 80, height: 140), glyphSize: 28)
         XCTAssertGreaterThan(patch.pixels[(100 * width + 60) * 4], 240, "The bubble's paper is not painted with the outside tone")
     }
 }

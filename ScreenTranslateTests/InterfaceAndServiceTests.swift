@@ -916,7 +916,7 @@ final class InterfaceAndServiceTests: XCTestCase {
             let start = CFAbsoluteTimeGetCurrent()
             _ = UIGraphicsImageRenderer(size: canvas).image { renderer in
                 let layouts = ScreenshotRendering.textLayouts(for: blocks, canvasSize: canvas, textScale: 1)
-                for block in blocks { ScreenshotRendering.drawText(block.translation, layout: layouts[block.id]!, color: .black, isRTL: false, in: renderer.cgContext) }
+                for block in blocks { ScreenshotRendering.drawText(block.translation, layout: layouts[block.id]!, lettering: Lettering(fill: [0, 0, 0], outline: [1, 1, 1]), isRTL: false, in: renderer.cgContext) }
             }
             return CFAbsoluteTimeGetCurrent() - start
         }

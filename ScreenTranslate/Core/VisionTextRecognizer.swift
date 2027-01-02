@@ -179,10 +179,11 @@ nonisolated enum VisionTextRecognizer {
         }
     }
 
-    /// Record each region's lettering colour (when it is not black or grey)
-    /// from a small RGBA copy. Speaker colours keep lines apart when grouping.
+    /// Record the colours each region's text is set in. Speaker colours keep
+    /// lines apart when grouping, and the translation is drawn in them.
     nonisolated static func annotatingInk(_ image: CGImage, blocks: [RecognizedBlock]) -> [RecognizedBlock] {
         let W = CGFloat(image.width), H = CGFloat(image.height)
+        func pixels(_ box: CGRect) -> CGRect { CGRect(x: box.minX * W, y: (1 - box.maxY) * H, width: box.width * W, height: box.height * H) }
         return blocks.map { block in
             guard block.placement == .overlay else { return block }
             var result = block
@@ -192,29 +193,31 @@ nonisolated enum VisionTextRecognizer {
                 result.placement = .textOnly
                 return result
             }
-            guard block.inkColor == nil else { return result }
-            // Sample the region itself at (up to) source resolution: thin
-            // hand-lettered strokes wash out in a downscaled page copy.
-            let pixel = CGRect(x: block.boundingBox.minX * W, y: (1 - block.boundingBox.maxY) * H,
-                               width: block.boundingBox.width * W, height: block.boundingBox.height * H)
-            let margin = max(3, min(pixel.width, pixel.height) * 0.15)
-            let area = pixel.insetBy(dx: -margin, dy: -margin).integral.intersection(CGRect(x: 0, y: 0, width: W, height: H))
-            result.inkColor = autoreleasepool { () -> [Double]? in
+            guard block.lettering == nil else { return result }
+            // Judge the region itself at (up to) source resolution, with its
+            // surroundings: thin strokes wash out in a downscaled page copy.
+            let glyph = block.flow == .vertical ? block.originalColumnWidth * W : block.originalLineHeight * H
+            let area = pixels(block.boundingBox).insetBy(dx: -glyph * 0.7 - 2, dy: -glyph * 0.7 - 2).integral.intersection(CGRect(x: 0, y: 0, width: W, height: H))
+            result.lettering = autoreleasepool { () -> Lettering? in
                 guard !area.isEmpty, let crop = image.cropping(to: area) else { return nil }
-                let factor = min(1, (160_000 / Double(crop.width * crop.height)).squareRoot())
+                let factor = min(1, (390_000 / Double(crop.width * crop.height)).squareRoot())
                 let width = max(1, Int(Double(crop.width) * factor)), height = max(1, Int(Double(crop.height) * factor))
-                var pixels = [UInt8](repeating: 255, count: width * height * 4)
-                let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+                var bytes = [UInt8](repeating: 255, count: width * height * 4)
+                let drawn = bytes.withUnsafeMutableBytes { buffer -> Bool in
                     guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
                         space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
                     context.draw(crop, in: CGRect(x: 0, y: 0, width: width, height: height))
                     return true
                 }
                 guard drawn else { return nil }
-                let inner = CGRect(x: margin / area.width, y: margin / area.height,
-                                   width: max(0.01, 1 - 2 * margin / area.width), height: max(0.01, 1 - 2 * margin / area.height))
-                let background = BackgroundSampling.sample(pixels: pixels, width: width, height: height, region: inner)
-                return BackgroundSampling.ink(pixels: pixels, width: width, height: height, region: inner, background: background)
+                let sx = Double(width) / area.width, sy = Double(height) / area.height
+                func local(_ box: CGRect) -> CGRect {
+                    let r = pixels(box)
+                    return CGRect(x: (r.minX - area.minX) * sx, y: (r.minY - area.minY) * sy, width: r.width * sx, height: r.height * sy)
+                }
+                let others = blocks.filter { $0.id != block.id && $0.placement == .overlay }.map { local($0.boundingBox) }
+                return LetteringAnalysis(pixels: bytes, width: width, height: height, glyphs: (block.sourceGlyphBoxes ?? [block.boundingBox]).map(local),
+                                         glyphSize: glyph * min(sx, sy), neighbors: others)?.lettering
             }
             return result
         }

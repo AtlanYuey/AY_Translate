@@ -67,6 +67,9 @@ final class ZoomScrollController<Content: View>: UIViewController, UIScrollViewD
         scroll.bouncesZoom = true; scroll.decelerationRate = .normal
         scroll.showsHorizontalScrollIndicator = false; scroll.showsVerticalScrollIndicator = false
         scroll.contentInsetAdjustmentBehavior = .never
+        // The system blurs scrolled content under bars. Here the content is
+        // the picture itself, and its edge must stay as sharp as the rest.
+        for effect in [scroll.topEdgeEffect, scroll.leftEdgeEffect, scroll.bottomEdgeEffect, scroll.rightEdgeEffect] { effect.isHidden = true }
         scroll.delegate = self; scroll.backgroundColor = .black
         view.addSubview(scroll)
         addChild(host); scroll.addSubview(host.view); host.didMove(toParent: self)

@@ -7,8 +7,6 @@ nonisolated struct SampledColor: Equatable, Sendable {
     var red: Double
     var green: Double
     var blue: Double
-    /// Distinctly coloured text ink inside the region (RGB, 0–1), if any.
-    var ink: [Double]? = nil
 
     var usesDarkText: Bool {
         func linear(_ channel: Double) -> Double { channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4) }
@@ -19,46 +17,23 @@ nonisolated struct SampledColor: Equatable, Sendable {
 /// RGBA bitmap rows run from the top edge; Vision regions use a bottom-left
 /// origin. Convert that boundary explicitly before sampling the perimeter.
 nonisolated enum BackgroundSampling {
-    /// The text's own colour: pixels far from the background, strongest half.
-    /// Returns nil for black/grey ink, which keeps the usual contrast rule.
-    static func ink(pixels: [UInt8], width: Int, height: Int, region: CGRect, background: SampledColor) -> [Double]? {
-        guard width > 0, height > 0, pixels.count >= width * height * 4 else { return nil }
-        let left = max(0, Int(region.minX * Double(width))), right = min(width - 1, Int(region.maxX * Double(width)))
-        let top = max(0, Int((1 - region.maxY) * Double(height))), bottom = min(height - 1, Int((1 - region.minY) * Double(height)))
-        guard left <= right, top <= bottom else { return nil }
-        let br = background.red * 255, bg = background.green * 255, bb = background.blue * 255
-        let step = max(1, Int(Double((right - left + 1) * (bottom - top + 1)).squareRoot() / 80))
-        var samples: [(distance: Double, r: Double, g: Double, b: Double)] = []
-        for y in stride(from: top, through: bottom, by: step) { for x in stride(from: left, through: right, by: step) {
-            let i = (y * width + x) * 4
-            let r = Double(pixels[i]), g = Double(pixels[i + 1]), b = Double(pixels[i + 2])
-            let dr = r - br, dg = g - bg, db = b - bb
-            let distance: Double = (dr * dr + dg * dg + db * db).squareRoot()
-            if distance > 90 { samples.append((distance, r, g, b)) }
-        } }
-        guard samples.count >= 6 else { return nil }
-        let strongest = samples.sorted { $0.distance > $1.distance }.prefix(max(3, samples.count / 4))
-        let n = Double(strongest.count) * 255
-        var red = 0.0, green = 0.0, blue = 0.0
-        for sample in strongest { red += sample.r; green += sample.g; blue += sample.b }
-        let color = [red / n, green / n, blue / n]
-        guard let high = color.max(), let low = color.min(), high - low >= 0.16 else { return nil }
-        return color
-    }
-
-    /// Keep the lettering hue but darken it until it reads clearly (WCAG
-    /// contrast ≥ 4.5) on the background it is drawn over.
-    static func readableInk(_ ink: [Double], on background: SampledColor) -> [Double] {
+    /// WCAG contrast of two colours (RGB, 0–1).
+    static func contrast(_ a: [Double], _ b: [Double]) -> Double {
         func luminance(_ c: [Double]) -> Double {
             func linear(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
             return 0.2126 * linear(c[0]) + 0.7152 * linear(c[1]) + 0.0722 * linear(c[2])
         }
-        let back = luminance([background.red, background.green, background.blue])
+        let first = luminance(a), second = luminance(b)
+        return (max(first, second) + 0.05) / (min(first, second) + 0.05)
+    }
+
+    /// Keep the lettering hue but darken it (on a dark background: lighten it)
+    /// until it reads clearly on the background it is drawn over.
+    static func readableInk(_ ink: [Double], on background: SampledColor) -> [Double] {
+        let paper = [background.red, background.green, background.blue]
         var color = ink
-        for _ in 0..<12 {
-            let text = luminance(color)
-            if (max(back, text) + 0.05) / (min(back, text) + 0.05) >= 4.5 { break }
-            color = color.map { $0 * 0.85 }
+        for _ in 0..<12 where contrast(color, paper) < 4.5 {
+            color = color.map { background.usesDarkText ? $0 * 0.85 : 1 - (1 - $0) * 0.85 }
         }
         return color
     }
