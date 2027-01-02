@@ -24,9 +24,18 @@ enum ScreenshotRendering {
     static func textLayouts(for blocks: [RecognizedBlock], canvasSize: CGSize, textScale: Double) -> [UUID: TextLayout] {
         let positioned = blocks.filter { $0.placement == .overlay }
         let reference = dialogueGlyphSize(positioned, canvasSize: canvasSize)
-        let bases = Dictionary(uniqueKeysWithValues: positioned.map {
-            ($0.id, textLayout(for: $0, canvasSize: canvasSize, textScale: min(1, textScale), reference: reference))
+        let givesWay = Set(positioned.filter { block in
+            block.confidence < 0.5 || reference.map { sourceGlyph(block, canvasSize: canvasSize) > $0 * OverlayArrangement.loudness } == true
+        }.map(\.id))
+        let areas = OverlayArrangement.reducedAreas(positioned.map { block in
+            let source = sourceRect(block, canvasSize: canvasSize)
+            return OverlayArrangement.Item(id: block.id, source: source, area: bubbleRect(block, canvasSize: canvasSize).map { $0.union(source) } ?? source,
+                                           size: sourceGlyph(block, canvasSize: canvasSize), givesWay: givesWay.contains(block.id))
         })
+        func layout(_ block: RecognizedBlock, _ scale: Double) -> TextLayout {
+            textLayout(for: block, canvasSize: canvasSize, textScale: scale, reference: reference, reduced: areas[block.id])
+        }
+        let bases = Dictionary(uniqueKeysWithValues: positioned.map { ($0.id, layout($0, min(1, textScale))) })
         let scaled = Dictionary(uniqueKeysWithValues: positioned.map { block in
             let base = bases[block.id]!
             guard textScale > 1 else { return (block.id, base) }
@@ -49,25 +58,25 @@ enum ScreenshotRendering {
                     return false
                 }
             }
-            let requested = textLayout(for: block, canvasSize: canvasSize, textScale: textScale, reference: reference)
+            let requested = layout(block, textScale)
             guard collides(requested) else { return (block.id, requested) }
             var low = 1.0, high = textScale, best = base
             for _ in 0..<6 {
                 let middle = (low + high) / 2
-                let candidate = textLayout(for: block, canvasSize: canvasSize, textScale: middle, reference: reference)
+                let candidate = layout(block, middle)
                 if collides(candidate) { high = middle }
                 else { low = middle; best = candidate }
             }
             return (block.id, best)
         })
-        return separatingOverlaps(scaled, blocks: positioned, canvasSize: canvasSize, textScale: textScale)
+        return separatingOverlaps(scaled, blocks: positioned, givingWay: givesWay, canvasSize: canvasSize, textScale: textScale)
     }
 
     /// Two translations must never be painted over each other. Confine both
-    /// to their own source regions; if those overlap too, keep the larger
-    /// region's translation and leave the other region's original visible
-    /// (its translation stays available by tapping and in Full Text).
-    private static func separatingOverlaps(_ layouts: [UUID: TextLayout], blocks: [RecognizedBlock], canvasSize: CGSize, textScale: Double) -> [UUID: TextLayout] {
+    /// to their own source regions; if those overlap too, keep the dialogue
+    /// (or else the larger region) and leave the other region's original
+    /// visible (its translation stays available by tapping and in Full Text).
+    private static func separatingOverlaps(_ layouts: [UUID: TextLayout], blocks: [RecognizedBlock], givingWay: Set<UUID>, canvasSize: CGSize, textScale: Double) -> [UUID: TextLayout] {
         func area(_ r: CGRect) -> CGFloat { max(0, r.width) * max(0, r.height) }
         func overlaps(_ a: TextLayout, _ b: TextLayout) -> Bool {
             // Fonts differ a lot in line spacing, which covers nothing.
@@ -75,7 +84,10 @@ enum ScreenshotRendering {
             return !shared.isNull && area(shared) > min(area(a.ink), area(b.ink)) * 0.15
         }
         var result = layouts
-        let ordered = blocks.sorted { area($0.boundingBox) > area($1.boundingBox) }
+        let ordered = blocks.sorted { a, b in
+            let first = givingWay.contains(a.id), second = givingWay.contains(b.id)
+            return first == second ? area(a.boundingBox) > area(b.boundingBox) : second
+        }
         for (index, first) in ordered.enumerated() {
             for second in ordered[(index + 1)...] {
                 guard let a = result[first.id], let b = result[second.id], a.canRender, b.canRender, overlaps(a, b) else { continue }
@@ -96,10 +108,17 @@ enum ScreenshotRendering {
 
     /// Typical glyph size of the page's bubble dialogue (canvas points), so a
     /// single odd estimate does not make one bubble much smaller or larger.
+    /// Every character counts: sound effects are many, but short.
     static func dialogueGlyphSize(_ blocks: [RecognizedBlock], canvasSize: CGSize) -> CGFloat? {
-        let sizes = blocks.filter { $0.container != nil }.map { sourceGlyph($0, canvasSize: canvasSize) }.filter { $0 > 0 }.sorted()
-        guard sizes.count >= 2 else { return nil }
-        return sizes[sizes.count / 2]
+        let inBubbles = blocks.filter { $0.container != nil }
+        guard inBubbles.count >= 2 else { return nil }
+        return OverlayArrangement.ordinarySize(inBubbles) { sourceGlyph($0, canvasSize: canvasSize) }
+    }
+
+    private static func sourceRect(_ block: RecognizedBlock, canvasSize: CGSize) -> CGRect { canvasRect(block.boundingBox, canvasSize) }
+    private static func bubbleRect(_ block: RecognizedBlock, canvasSize: CGSize) -> CGRect? { block.container.map { canvasRect($0, canvasSize) } }
+    private static func canvasRect(_ r: CGRect, _ size: CGSize) -> CGRect {
+        CGRect(x: r.minX * size.width, y: (1 - r.maxY) * size.height, width: r.width * size.width, height: r.height * size.height)
     }
 
     private static func sourceGlyph(_ block: RecognizedBlock, canvasSize: CGSize) -> CGFloat {
@@ -117,7 +136,9 @@ enum ScreenshotRendering {
         // A too-small estimate is raised toward the page's dialogue size;
         // emphasised (large) lettering keeps its own size.
         let anchor = reference.map { max(source, $0 * 0.8) } ?? source
-        let target = anchor * 1.3 * scale
+        // Sound effects are large already.
+        let isLoud = reference.map { source > $0 * OverlayArrangement.loudness } == true
+        let target = anchor * (isLoud ? 1 : 1.3) * scale
         let minimum = min(target, anchor * 0.45)
         if block.flow == .vertical && VerticalTextLayout.supports(text) {
             // As few, evenly filled columns as the bubble's height allows: a
@@ -148,17 +169,18 @@ enum ScreenshotRendering {
     /// Recover a font size from each OCR line's typographic height, not the
     /// paragraph union or a fixed viewport size. Include fallback-font leading.
     /// All distances scale with the image; there is no viewport-point minimum.
-    static func textLayout(for block: RecognizedBlock, canvasSize: CGSize, textScale: Double, text: String? = nil, reference: CGFloat? = nil) -> TextLayout {
+    static func textLayout(for block: RecognizedBlock, canvasSize: CGSize, textScale: Double, text: String? = nil, reference: CGFloat? = nil, reduced: CGRect? = nil) -> TextLayout {
         let text = text ?? block.translation
-        let rect = CGRect(x: block.boundingBox.minX * canvasSize.width,
-                          y: (1 - block.boundingBox.maxY) * canvasSize.height,
-                          width: block.boundingBox.width * canvasSize.width,
-                          height: block.boundingBox.height * canvasSize.height)
+        let rect = sourceRect(block, canvasSize: canvasSize)
         let lineHeight = max(0.0001, block.originalLineHeight * canvasSize.height)
         let scale = textScale.isFinite && textScale > 0 ? CGFloat(textScale) : 1
-        if let container = block.container {
-            let bubble = CGRect(x: container.minX * canvasSize.width, y: (1 - container.maxY) * canvasSize.height,
-                                width: container.width * canvasSize.width, height: container.height * canvasSize.height)
+        if let reduced {
+            guard !reduced.isEmpty else {
+                return TextLayout(sourceRect: rect, textRect: rect, fontSize: lineHeight, lineLimit: 1, coverPadding: 0, vertical: nil, canRender: false)
+            }
+            return bubbleLayout(for: block, text: text, rect: rect, area: reduced, canvasSize: canvasSize, scale: scale, reference: reference)
+        }
+        if let bubble = bubbleRect(block, canvasSize: canvasSize) {
             return bubbleLayout(for: block, text: text, rect: rect, area: bubble.union(rect), canvasSize: canvasSize, scale: scale, reference: reference)
         }
         if block.flow == .vertical && VerticalTextLayout.supports(text) {
@@ -377,11 +399,17 @@ enum ScreenshotRendering {
         }
     }
 
-    static func drawRestoration(_ restored: RestoredRegion?, canvas: CGSize, in context: CGContext) {
+    /// `keeping`: lettering that stays (see `OverlayArrangement.kept`).
+    static func drawRestoration(_ restored: RestoredRegion?, keeping: [CGRect] = [], canvas: CGSize, in context: CGContext) {
         guard let restored else { return }
         let r = restored.rect
         let rect = CGRect(x: r.minX * canvas.width, y: r.minY * canvas.height, width: r.width * canvas.width, height: r.height * canvas.height)
         context.saveGState()
+        for box in keeping.map({ canvasRect($0, canvas) }) where box.intersects(rect) {
+            context.addRect(rect.union(box).insetBy(dx: -1, dy: -1))
+            context.addRect(box)
+            context.clip(using: .evenOdd)
+        }
         context.translateBy(x: rect.minX, y: rect.maxY); context.scaleBy(x: 1, y: -1)
         context.draw(restored.image, in: CGRect(origin: .zero, size: rect.size))
         context.restoreGState()
@@ -407,11 +435,12 @@ enum ScreenshotRendering {
             }
         }
         let layouts = textLayouts(for: document.blocks, canvasSize: size, textScale: textScale)
+        let kept = OverlayArrangement.kept(document.blocks, drawn: Set(document.blocks.filter { $0.shouldOverlay(showUnchanged: showUnchanged) && layouts[$0.id]?.canRender == true }.map(\.id)))
         return UIGraphicsImageRenderer(size: size, format: format).image { renderer in
             document.image.draw(in: CGRect(origin: .zero, size: size))
             for block in document.blocks where block.shouldOverlay(showUnchanged: showUnchanged) {
                 guard let layout = layouts[block.id] else { continue }
-                if layout.canRender { drawRestoration(restorations[block.id], canvas: size, in: renderer.cgContext) }
+                if layout.canRender { drawRestoration(restorations[block.id], keeping: kept, canvas: size, in: renderer.cgContext) }
             }
             for block in document.blocks where block.shouldOverlay(showUnchanged: showUnchanged) {
                 guard let layout = layouts[block.id] else { continue }

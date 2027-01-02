@@ -413,6 +413,7 @@ private struct ZoomableScreenshot: View {
             let fitted = ImageViewport.fittedSize(image: document.image.size, container: proxy.size)
             let layouts = ScreenshotRendering.textLayouts(for: document.blocks, canvasSize: fitted, textScale: textScale)
             let overlays = document.blocks.filter { $0.shouldOverlay(showUnchanged: showUnchanged && prepared == nil) && prepared?.contains($0.id) != false }
+            let kept = OverlayArrangement.kept(document.blocks, drawn: Set(overlays.filter { layouts[$0.id]?.canRender == true }.map(\.id)))
             NativeZoomScroll(size: fitted, resetID: resetZoom, zoomChanged: zoomChanged, allowsDismiss: allowsDismiss, dismissAction: dismissAction) {
                 ZStack(alignment: .topLeading) {
                     Image(uiImage: document.image).resizable().frame(width: fitted.width, height: fitted.height)
@@ -423,7 +424,7 @@ private struct ZoomableScreenshot: View {
                                     guard let layout = layouts[block.id] else { continue }
                                     guard layout.canRender else { continue }
                                     if appearance == .natural {
-                                        ScreenshotRendering.drawRestoration(restorations[block.id], canvas: fitted, in: cg)
+                                        ScreenshotRendering.drawRestoration(restorations[block.id], keeping: kept, canvas: fitted, in: cg)
                                     } else if appearance == .readable {
                                         cg.setFillColor(UIColor.black.cgColor)
                                         cg.fill(layout.sourceRect.insetBy(dx: -layout.coverPadding, dy: -layout.coverPadding))

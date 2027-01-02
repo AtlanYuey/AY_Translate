@@ -41,6 +41,11 @@ nonisolated enum OCRNoise {
         !text.unicodeScalars.contains { script($0) != nil }
     }
 
+    /// The time as a status bar shows it, alone or with the day.
+    static func isClock(_ text: String) -> Bool {
+        text.wholeMatch(of: /\s*(上午|下午|午前|午後)?\s*\d{1,2}[:：]\d{2}\s*([AP]\.?M\.?)?(\s*(Mon|Tue|Wed|Thu|Fri|Sat|Sun)[,.]?)?(\s*[A-Z][a-z]{2}\.?\s*\d{1,2})?(\s*\d{1,2}月\d{1,2}日)?(\s*(周|週|星期)?[一二三四五六日]|\s*[（(]?[月火水木金土日][)）]?)?\s*/) != nil
+    }
+
     /// Regions set aside by `suppress` because they are written in another
     /// alphabet than the page: evidence that lettering was misread.
     static func misreadCount(_ suppressed: [RecognizedBlock]) -> Int {
@@ -72,10 +77,17 @@ nonisolated enum OCRNoise {
         let cjkPage = page.cjk >= 12 && page.cjk * 10 >= letters * 6
         // Vertical dialogue in at least two bubbles: a comic page.
         let comicPage = cjkPage && containers.count >= 2
+        // The status bar of a screenshot: the clock, and in its row the signs
+        // for the connection, which read like a word ("mm", ミリ). A page with
+        // more times than that is a timetable.
+        let clocks = blocks.filter { isClock($0.original) }
+        let clock = clocks.count <= 2 ? clocks.first { $0.boundingBox.midY > 0.95 }?.boundingBox : nil
         return blocks.map { block in
             guard block.placement == .overlay else { return block }
             let count = counts(block.original)
             var noise = count.cjk + count.latin + count.other == 0
+            if let clock, abs(block.boundingBox.midY - clock.midY) < clock.height * 0.6,
+               block.boundingBox == clock || count.cjk + count.latin + count.other <= 4 { noise = true }
             if cjkPage && count.cjk == 0 {
                 // Another alphabet on a CJK page is lettering or artwork the
                 // recognizer forced into characters (كم, Д, ω …).

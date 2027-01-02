@@ -174,6 +174,8 @@ nonisolated enum BubbleText {
         func glyph(_ block: RecognizedBlock) -> CGFloat {
             block.flow == .vertical ? block.originalColumnWidth * W : block.originalLineHeight * H
         }
+        let ordinary = OverlayArrangement.ordinarySize(blocks, size: glyph) ?? 0
+        func isLoud(_ size: CGFloat) -> Bool { ordinary > 0 && size > ordinary * OverlayArrangement.loudness }
         for (b, bubble) in candidates.enumerated() where !members[b].isEmpty {
             let lines = members[b]
             // Two bubbles drawn overlapping form one outline. When text sits on
@@ -188,9 +190,16 @@ nonisolated enum BubbleText {
             for i in lines.indices { for j in lines.indices where j > i {
                 if split && side[i] != side[j] { continue }
                 let a = pixels(blocks[lines[i]].boundingBox), c = pixels(blocks[lines[j]].boundingBox)
-                let size = max(glyph(blocks[lines[i]]), glyph(blocks[lines[j]]))
+                let sizes = [glyph(blocks[lines[i]]), glyph(blocks[lines[j]])], size = max(sizes[0], sizes[1])
+                // Large lettering on the artwork is enclosed by lines as well.
+                // Words of another size are not its continuation, and it has
+                // none at a distance.
+                let isWords = ![i, j].contains { TextLineDecoding.isSingle(blocks[lines[$0]].original) }
+                if isWords && min(sizes[0], sizes[1]) < size * (isLoud(size) ? 0.7 : 0.55) { continue }
+                if isLoud(size) && blocks[lines[i]].flow != blocks[lines[j]].flow { continue }
+                let reach: (x: CGFloat, y: CGFloat) = isLoud(size) ? (0.6, 0.6) : (1.3, 1)
                 let dx = max(0, max(a.minX - c.maxX, c.minX - a.maxX)), dy = max(0, max(a.minY - c.maxY, c.minY - a.maxY))
-                if dx <= size * 1.3 && dy <= size * 1.0 { parent[root(i)] = root(j) }
+                if dx <= size * reach.x && dy <= size * reach.y { parent[root(i)] = root(j) }
             } }
             var groups: [Int: [Int]] = [:]
             for i in lines.indices { groups[root(i), default: []].append(lines[i]) }
@@ -201,7 +210,8 @@ nonisolated enum BubbleText {
                 let size = sizes[sizes.count / 2]
                 let others = sources.filter { $0.key != key }.map(\.value)
                 let shape = split ? side[lines.firstIndex(of: group[0])!].map { bubble.restricted(to: lobes[$0]) } ?? bubble : bubble
-                let free = shape.freeArea(around: source, growX: size / W, growY: size / H, avoiding: others)
+                let growth = isLoud(size) ? size * 0.25 : size
+                let free = shape.freeArea(around: source, growX: growth / W, growY: growth / H, avoiding: others)
                 for index in group { result[index].container = free }
             }
         }

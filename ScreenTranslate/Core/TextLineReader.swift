@@ -252,7 +252,19 @@ nonisolated final class TextLineReader: Sendable {
     }
 
     private func read(_ place: Place, in image: CGImage) async throws -> RecognizedBlock? {
-        let upright = try await read(place.crop, lettering: place.lettering, in: image)
+        var upright = try await read(place.crop, lettering: place.lettering, in: image)
+        // Drawn lettering is often cut with too much of the picture around it,
+        // and tiny lettering with too little. A doubt is worth another cut.
+        let thickness = min(place.crop.width, place.crop.height)
+        if (upright?.confidence ?? 0) < 0.44, thickness >= 12 {
+            for share in [-0.08, 0.12] {
+                let crop = place.crop.insetBy(dx: -thickness * share, dy: -thickness * share).integral.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+                guard (crop.height > crop.width) == (place.crop.height > place.crop.width),
+                      let other = try await read(crop, lettering: place.lettering, in: image) else { continue }
+                let shorter = other.original.count < upright?.original.count ?? 0
+                if other.confidence > (upright?.confidence ?? 0) + (shorter ? 0.055 : 0) { upright = other }
+            }
+        }
         guard let lean = place.lean, let leaning = try await read(lean, in: image) else { return upright }
         // The line's own direction has to be worth it.
         guard let upright else { return leaning }
@@ -329,7 +341,10 @@ nonisolated final class TextLineReader: Sendable {
         func normalized(_ r: CGRect) -> CGRect { CGRect(x: r.minX / W, y: 1 - r.maxY / H, width: r.width / W, height: r.height / H) }
         let count = CGFloat(max(1, text.filter { !$0.isWhitespace }.count))
         let thickness = turned ? lettering.width : lettering.height, length = turned ? lettering.height : lettering.width
-        let cell = turned ? min(thickness, length / count) : thickness
+        // Two or three drawn characters make a squat row: its height is not
+        // the size of a character.
+        let isSquat = !turned && length / count * 1.3 < thickness && VerticalTextLayout.supports(text)
+        let cell = turned ? min(thickness, length / count) : isSquat ? length / count * 1.1 : thickness
         let advance = min(thickness * 1.1, length / count)
         let glyphs = line.positions.prefix(256).map { position -> CGRect in
             let center = CGFloat(min(1, position * share)) * (turned ? crop.height : crop.width)
@@ -340,7 +355,7 @@ nonisolated final class TextLineReader: Sendable {
         let vertical = turned && VerticalTextLayout.supports(text)
         return RecognizedBlock(id: UUID(), original: text, translation: text, boundingBox: normalized(lettering),
             confidence: Self.confidence(text, line),
-            sourceLineHeight: (vertical ? cell : lettering.height) / H, flow: vertical ? .vertical : .horizontal,
+            sourceLineHeight: (vertical || isSquat ? cell : lettering.height) / H, flow: vertical ? .vertical : .horizontal,
             sourceColumnWidth: vertical ? cell / W : nil, sourceGlyphBoxes: glyphs.isEmpty ? nil : glyphs)
     }
 

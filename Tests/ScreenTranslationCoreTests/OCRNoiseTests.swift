@@ -17,6 +17,18 @@ final class OCRNoiseTests: XCTestCase {
                 block("使い始めて何人か会ってみた", x: 0.15, y: 0.15, vertical: true, container: second)]
     }
 
+    func testSignsInTheStatusBarAreNotText() {
+        func line(_ text: String, x: Double, y: Double) -> RecognizedBlock {
+            RecognizedBlock(id: UUID(), original: text, translation: text, boundingBox: CGRect(x: x, y: y, width: 0.1, height: 0.015), confidence: 0.9)
+        }
+        let page = [line("07:28", x: 0.12, y: 0.95), line("ミリ", x: 0.72, y: 0.951), line("お知らせ", x: 0.1, y: 0.8)]
+        XCTAssertEqual(OCRNoise.suppress(page).map(\.placement), [.textOnly, .textOnly, .overlay])
+        XCTAssertTrue(OCRNoise.isClock("4:09 AM Sat Jan 2") && OCRNoise.isClock("上午9:41 1月2日 周六"))
+        XCTAssertFalse(OCRNoise.isClock("12:30 Meeting"))
+        let timetable = [line("09:00", x: 0.1, y: 0.95), line("数学", x: 0.3, y: 0.95), line("10:00", x: 0.1, y: 0.9), line("国語", x: 0.3, y: 0.9), line("11:00", x: 0.1, y: 0.85)]
+        XCTAssertEqual(OCRNoise.suppress(timetable)[1].placement, .overlay)
+    }
+
     func testNumbersAndSymbolsAloneAreNeverOverlaid() {
         let result = OCRNoise.suppress([block("13:21"), block("10 10"), block("…!?"), block("¥1,200"), block("3時"), block("Lv 5")])
         XCTAssertEqual(result.map(\.placement), [.textOnly, .textOnly, .textOnly, .textOnly, .overlay, .overlay])

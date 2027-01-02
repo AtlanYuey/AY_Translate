@@ -68,6 +68,22 @@ final class InterfaceAndServiceTests: XCTestCase {
         XCTAssertEqual(drawn.count, 1, "One translation is kept; the other region shows its original")
     }
 
+    func testASoundEffectNeverReplacesTheDialogueBesideIt() throws {
+        let canvas = CGSize(width: 390, height: 844)
+        let dialogue = [0.50, 0.20].map { y in
+            RecognizedBlock(id: UUID(), original: "ほらもっと聞かせてよ", translation: "来，再让我多听听", boundingBox: CGRect(x: 0.74, y: y, width: 0.09, height: 0.09), confidence: 1,
+                sourceLineHeight: 0.02, flow: .vertical, sourceColumnWidth: 0.04, container: CGRect(x: 0.73, y: y - 0.01, width: 0.11, height: 0.11))
+        }
+        // Lettering drawn across the panel, larger than the bubble it touches.
+        let effect = RecognizedBlock(id: UUID(), original: "ざわざわ", translation: "沙沙沙沙", boundingBox: CGRect(x: 0.35, y: 0.47, width: 0.45, height: 0.14), confidence: 0.9,
+            sourceLineHeight: 0.12, container: CGRect(x: 0.35, y: 0.47, width: 0.47, height: 0.14))
+        let layouts = ScreenshotRendering.textLayouts(for: [effect] + dialogue, canvasSize: canvas, textScale: 1)
+        let drawn = try ([effect] + dialogue).map { try XCTUnwrap(layouts[$0.id]) }
+        XCTAssertTrue(drawn.allSatisfy(\.canRender), "Both are translated")
+        XCTAssertFalse(drawn[0].textRect.intersects(drawn[1].textRect.insetBy(dx: 1, dy: 1)))
+        XCTAssertEqual(drawn[1].fontSize, drawn[2].fontSize, accuracy: 0.01, "The dialogue is set as if it were alone")
+    }
+
     func testBubbleTranslationNeverLeavesItsBubbleAtAnyTextSize() throws {
         let canvas = CGSize(width: 390, height: 844)
         let container = CGRect(x: 0.40, y: 0.50, width: 0.20, height: 0.22)
