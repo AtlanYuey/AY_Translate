@@ -198,7 +198,14 @@ nonisolated final class TextLineReader: Sendable {
         func isSure(_ reading: Reading) -> Bool { (reading.block?.confidence ?? 0) >= 0.85 }
         func center(_ r: CGRect) -> CGPoint { CGPoint(x: r.midX, y: r.midY) }
         let doubts = first.filter { !isSure($0) && $0.place.isSmall }
-        guard closer, !doubts.isEmpty else { return first.compactMap(\.block) }
+        // Specks, dots and single characters alone are not worth the time:
+        // ordinary comic pages have them and gain nothing.
+        let isWorthIt = doubts.contains { doubt in
+            let core = doubt.place.core
+            guard let text = doubt.block?.original else { return max(core.width, core.height) >= min(core.width, core.height) * 2.5 }
+            return !TextLineDecoding.isSingle(text)
+        }
+        guard closer, isWorthIt else { return first.compactMap(\.block) }
         var more: [Place] = []
         for window in findings.windows {
             for part in TextLineDecoding.quarters(of: window).filter({ part in doubts.contains { part.contains(center($0.place.core)) } }) {
