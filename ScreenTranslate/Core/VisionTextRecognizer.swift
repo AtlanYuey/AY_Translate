@@ -36,7 +36,7 @@ nonisolated enum VisionTextRecognizer {
                 let found = try await reader.find(in: image)
                 await checkpoint?("lines_found")
                 if found.isVertical {
-                    lines = OCRReconciler.merge(try await reader.read(found, in: image, parallel: policy.prefersCPU ? 2 : 3))
+                    lines = OCRReconciler.merge(try await reader.read(found, in: image, parallel: policy.prefersCPU ? 2 : 3, closer: true))
                     await checkpoint?("lines_end")
                     if isSure(lines) {
                         // A doubtful single character is speech inside a bubble

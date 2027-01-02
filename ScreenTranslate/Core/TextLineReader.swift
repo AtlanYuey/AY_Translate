@@ -118,10 +118,20 @@ nonisolated final class TextLineReader: Sendable {
 
     // MARK: Reading
 
+    /// One line, in page pixels with the origin at the top left.
+    fileprivate struct Place: Sendable {
+        /// What the detector marked, the lettering itself, and that with the
+        /// margin the recognizer wants.
+        let core: CGRect, lettering: CGRect, crop: CGRect
+        let lean: TextLineDecoding.Lean?
+        /// So small on the detector's map that a closer look may show more.
+        let isSmall: Bool
+    }
+
     /// Lines found on a page, before they are read.
     struct Findings: Sendable {
-        /// In page pixels, origin at the top left.
-        fileprivate let lines: [(crop: CGRect, lettering: CGRect)]
+        fileprivate let lines: [Place]
+        fileprivate let windows: [CGRect]
         /// Most of the lettering runs from top to bottom.
         let isVertical: Bool
         /// The lettering in normalized page coordinates, origin at the
@@ -143,55 +153,105 @@ nonisolated final class TextLineReader: Sendable {
                     return part.isNull ? sum : sum + part.width * part.height
                 }
                 return area.height > area.width * 1.5 || common < area.width * area.height * 0.5
-            }, isVertical: isVertical)
+            }, windows: windows, isVertical: isVertical)
         }
     }
 
     func find(in image: CGImage) async throws -> Findings {
-        let page = CGRect(x: 0, y: 0, width: image.width, height: image.height)
-        var lines: [(crop: CGRect, lettering: CGRect)] = []
-        for window in TextLineDecoding.windows(width: image.width, height: image.height) {
-            try Task.checkCancellation()
-            let size = Self.detectorSize(window.height / window.width)
-            guard let input = Self.input(width: size.width, height: size.height, mean: (0.485, 0.456, 0.406), deviation: (0.229, 0.224, 0.225), draw: { context in
-                      guard let part = image.cropping(to: window) else { return }
-                      context.draw(part, in: CGRect(x: 0, y: 0, width: size.width, height: size.height))
-                  }) else { continue }
-            let output = try await detector.function(Self.name(size)).core.prediction(from: input)
-            guard let map = output.featureValue(for: "map")?.multiArrayValue else { continue }
-            let sx = window.width / CGFloat(size.width), sy = window.height / CGFloat(size.height)
-            func placed(_ r: CGRect) -> CGRect {
-                CGRect(x: window.minX + r.minX * sx, y: window.minY + r.minY * sy, width: r.width * sx, height: r.height * sy).intersection(page)
-            }
-            for area in TextLineDecoding.areas(MLShapedArray<Float>(converting: map).scalars, width: size.width, height: size.height) {
-                let crop = placed(area.grown(1.5)), lettering = placed(area.grown(1.1))
-                guard !crop.isNull, !lettering.isNull, min(crop.width, crop.height) >= 4 else { continue }
-                lines.append((crop.integral.intersection(page), lettering))
-            }
-        }
+        let windows = TextLineDecoding.windows(width: image.width, height: image.height)
+        var lines: [Place] = []
+        for window in windows { lines += try await find(in: window, of: image) }
         let vertical = lines.filter { $0.crop.height > $0.crop.width * 1.5 }.reduce(CGFloat(0)) { $0 + $1.crop.height / $1.crop.width }
         let horizontal = lines.filter { $0.crop.width > $0.crop.height * 1.5 }.reduce(CGFloat(0)) { $0 + $1.crop.width / $1.crop.height }
-        return Findings(lines: lines, isVertical: vertical > horizontal)
+        return Findings(lines: lines, windows: windows, isVertical: vertical > horizontal)
     }
 
-    /// Read the lines that were found, several at a time.
-    func read(_ findings: Findings, in image: CGImage, parallel: Int = 3) async throws -> [RecognizedBlock] {
+    private func find(in window: CGRect, of image: CGImage) async throws -> [Place] {
+        try Task.checkCancellation()
+        let page = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        let size = Self.detectorSize(window.height / window.width)
+        guard let input = Self.input(width: size.width, height: size.height, mean: (0.485, 0.456, 0.406), deviation: (0.229, 0.224, 0.225), draw: { context in
+                  guard let part = image.cropping(to: window) else { return }
+                  context.draw(part, in: CGRect(x: 0, y: 0, width: size.width, height: size.height))
+              }) else { return [] }
+        let output = try await detector.function(Self.name(size)).core.prediction(from: input)
+        guard let map = output.featureValue(for: "map")?.multiArrayValue else { return [] }
+        let sx = window.width / CGFloat(size.width), sy = window.height / CGFloat(size.height)
+        func placed(_ r: CGRect) -> CGRect {
+            CGRect(x: window.minX + r.minX * sx, y: window.minY + r.minY * sy, width: r.width * sx, height: r.height * sy).intersection(page)
+        }
+        return TextLineDecoding.areas(MLShapedArray<Float>(converting: map).scalars, width: size.width, height: size.height, pixel: CGSize(width: sx, height: sy)).compactMap { area in
+            let crop = placed(area.grown(1.5)), lettering = placed(area.grown(1.1))
+            guard !crop.isNull, !lettering.isNull, min(crop.width, crop.height) >= 4 else { return nil }
+            var lean = area.lean
+            lean?.center.x += window.minX; lean?.center.y += window.minY
+            return Place(core: placed(area.core), lettering: lettering, crop: crop.integral.intersection(page), lean: lean,
+                         isSmall: min(area.core.width, area.core.height) < 18)
+        }
+    }
+
+    /// Read the lines that were found, several at a time. With `closer`, small
+    /// lettering that could not be read with confidence is looked at again at
+    /// nearly twice the size: lines that ran into each other come apart.
+    func read(_ findings: Findings, in image: CGImage, parallel: Int = 3, closer: Bool = false) async throws -> [RecognizedBlock] {
+        let first = try await read(findings.lines, in: image, parallel: parallel)
+        func isSure(_ reading: Reading) -> Bool { (reading.block?.confidence ?? 0) >= 0.85 }
+        func center(_ r: CGRect) -> CGPoint { CGPoint(x: r.midX, y: r.midY) }
+        let doubts = first.filter { !isSure($0) && $0.place.isSmall }
+        guard closer, !doubts.isEmpty else { return first.compactMap(\.block) }
+        var more: [Place] = []
+        for window in findings.windows {
+            for part in TextLineDecoding.quarters(of: window).filter({ part in doubts.contains { part.contains(center($0.place.core)) } }) {
+                // Lines cut off at the edge are left to the whole page.
+                let whole = CGRect(x: part.minX > window.minX ? part.minX + 4 : -1, y: part.minY > window.minY ? part.minY + 4 : -1, width: .greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+                more += try await find(in: part, of: image).filter { line in
+                    whole.contains(line.core.origin) && (part.maxX >= window.maxX || line.core.maxX < part.maxX - 4) && (part.maxY >= window.maxY || line.core.maxY < part.maxY - 4)
+                }
+            }
+        }
+        // What was read with confidence stays. For the rest the surest wins.
+        func rank(_ reading: Reading) -> Double { Double(reading.block?.confidence ?? 0) + 0.02 * Double(min(8, reading.block?.original.count ?? 0)) }
+        var kept = first.filter(isSure)
+        let rest = first.filter { !isSure($0) } + (try await read(more, in: image, parallel: parallel))
+        for reading in rest.sorted(by: { rank($0) > rank($1) }) where reading.block != nil {
+            let area = reading.place.core
+            let isNew = kept.allSatisfy { other in
+                let common = other.place.core.intersection(area)
+                return common.isNull || common.width * common.height < 0.4 * min(area.width * area.height, other.place.core.width * other.place.core.height)
+            }
+            if isNew { kept.append(reading) }
+        }
+        return kept.compactMap(\.block)
+    }
+
+    private struct Reading: Sendable { let place: Place; let block: RecognizedBlock? }
+
+    private func read(_ places: [Place], in image: CGImage, parallel: Int) async throws -> [Reading] {
         // All sizes at once, rather than each when its first line comes up.
-        await load(Set(findings.lines.map { Self.lineWidth($0.crop).width }))
-        return try await withThrowingTaskGroup(of: RecognizedBlock?.self) { group in
-            var waiting = findings.lines[...], blocks: [RecognizedBlock] = []
+        await load(Set(places.map { Self.lineWidth($0.crop).width }))
+        return try await withThrowingTaskGroup(of: Reading.self) { group in
+            var waiting = places[...], readings: [Reading] = []
             func next() {
-                guard let line = waiting.popFirst() else { return }
-                group.addTask { try await self.read(line.crop, lettering: line.lettering, in: image) }
+                guard let place = waiting.popFirst() else { return }
+                group.addTask { Reading(place: place, block: try await self.read(place, in: image)) }
             }
             for _ in 0..<max(1, parallel) { next() }
-            while let block = try await group.next() {
-                if let block { blocks.append(block) }
+            while let reading = try await group.next() {
+                readings.append(reading)
                 try Task.checkCancellation()
                 next()
             }
-            return blocks
+            return readings
         }
+    }
+
+    private func read(_ place: Place, in image: CGImage) async throws -> RecognizedBlock? {
+        let upright = try await read(place.crop, lettering: place.lettering, in: image)
+        guard let lean = place.lean, let leaning = try await read(lean, in: image) else { return upright }
+        // The line's own direction has to be worth it.
+        guard let upright else { return leaning }
+        let advantage: Float = leaning.original.count >= upright.original.count ? 0 : 0.05
+        return leaning.confidence > upright.confidence + advantage ? leaning : upright
     }
 
     private func read(_ crop: CGRect, lettering: CGRect, in image: CGImage) async throws -> RecognizedBlock? {
@@ -210,13 +270,52 @@ nonisolated final class TextLineReader: Sendable {
                 context.draw(part, in: CGRect(x: 0, y: 0, width: CGFloat(used), height: height))
             }
         }) else { return nil }
+        guard let (text, line) = try await recognize(input, width: width) else { return nil }
+        return block(text, line: line, lettering: lettering, crop: crop, turned: turned, share: Double(width) / Double(used), image: image)
+    }
+
+    private func recognize(_ input: MLDictionaryFeatureProvider, width: Int) async throws -> (text: String, line: TextLineDecoding.Line)? {
         let output = try await recognizer.function("w\(width)").core.prediction(from: input)
         guard let symbols = output.featureValue(for: "symbol")?.multiArrayValue, let scores = output.featureValue(for: "confidence")?.multiArrayValue else { return nil }
         let line = TextLineDecoding.line(symbols: MLShapedArray<Int32>(converting: symbols).scalars.map(Int.init),
                                          confidences: MLShapedArray<Float>(converting: scores).scalars, vocabulary: vocabulary)
         let text = TextLineDecoding.restoringLongVowels(line.text.trimmingCharacters(in: .whitespaces))
-        guard line.confidence >= 0.6, !text.isEmpty else { return nil }
-        return block(text, line: line, lettering: lettering, crop: crop, turned: turned, share: Double(width) / Double(used), image: image)
+        return line.confidence >= 0.6 && !text.isEmpty ? (text, line) : nil
+    }
+
+    /// Below about 0.8 a reading is a guess, which the rest of the app expects
+    /// to see as less than one half. A single character is the easiest thing
+    /// to see in a drawing.
+    private static func confidence(_ text: String, _ line: TextLineDecoding.Line) -> Float {
+        line.confidence < (TextLineDecoding.isSingle(text) ? 0.9 : 0.8) ? line.confidence * 0.55 : line.confidence
+    }
+
+    /// Read a line along its own direction, which is turned level for it.
+    private func read(_ lean: TextLineDecoding.Lean, in image: CGImage) async throws -> RecognizedBlock? {
+        let bounds = lean.bounds(1.5).integral.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        guard !bounds.isNull, let part = image.cropping(to: bounds) else { return nil }
+        let margin = lean.margin(1.5), length = lean.length + 2 * margin, thickness = lean.thickness + 2 * margin
+        let (wanted, width) = Self.lineWidth(CGRect(x: 0, y: 0, width: length, height: thickness)), used = min(wanted, width)
+        guard let input = Self.input(width: width, height: Self.lineHeight, mean: (0.5, 0.5, 0.5), deviation: (0.5, 0.5, 0.5), draw: { context in
+            // From the cut-out (y upwards) to the line: along its direction to
+            // the right, and across it, a quarter turn clockwise, downwards.
+            let u = CGFloat(used) / length, v = CGFloat(Self.lineHeight) / thickness, e = lean.direction
+            let x = lean.center.x - bounds.minX, y = bounds.maxY - lean.center.y
+            context.clip(to: CGRect(x: 0, y: 0, width: used, height: Self.lineHeight))
+            context.concatenate(CGAffineTransform(a: u * e.dx, b: v * e.dy, c: -u * e.dy, d: v * e.dx,
+                                                  tx: CGFloat(used) / 2 - u * (x * e.dx - y * e.dy), ty: CGFloat(Self.lineHeight) / 2 - v * (x * e.dy + y * e.dx)))
+            context.draw(part, in: CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height))
+        }), let (text, line) = try await recognize(input, width: width) else { return nil }
+        let W = CGFloat(image.width), H = CGFloat(image.height), size = lean.thickness + 2 * lean.margin(1.1)
+        func normalized(_ r: CGRect) -> CGRect { CGRect(x: r.minX / W, y: 1 - r.maxY / H, width: r.width / W, height: r.height / H) }
+        let page = CGRect(x: 0, y: 0, width: W, height: H), box = lean.bounds(1.1).intersection(page)
+        let glyphs = line.positions.prefix(256).map { position -> CGRect in
+            let center = lean.point(at: min(1, CGFloat(position) * CGFloat(width) / CGFloat(used)), ratio: 1.5)
+            return normalized(CGRect(x: center.x - size / 2, y: center.y - size / 2, width: size, height: size).intersection(page))
+        }.filter { $0.width > 0 && $0.height > 0 && $0.width.isFinite }
+        let vertical = lean.direction.dy > lean.direction.dx && VerticalTextLayout.supports(text)
+        return RecognizedBlock(id: UUID(), original: text, translation: text, boundingBox: normalized(box), confidence: Self.confidence(text, line),
+            sourceLineHeight: size / H, flow: vertical ? .vertical : .horizontal, sourceColumnWidth: vertical ? size / W : nil, sourceGlyphBoxes: glyphs.isEmpty ? nil : glyphs)
     }
 
     private func block(_ text: String, line: TextLineDecoding.Line, lettering: CGRect, crop: CGRect, turned: Bool, share: Double, image: CGImage) -> RecognizedBlock {
@@ -233,12 +332,8 @@ nonisolated final class TextLineReader: Sendable {
                 : CGRect(x: crop.minX + center - advance / 2, y: lettering.minY, width: advance, height: lettering.height)).intersection(lettering))
         }.filter { $0.width > 0 && $0.height > 0 && $0.width.isFinite }
         let vertical = turned && VerticalTextLayout.supports(text)
-        // Below about 0.8 a reading is a guess, which the rest of the app
-        // expects to see as less than one half. A single character is the
-        // easiest thing to see in a drawing.
-        let sure: Float = TextLineDecoding.isSingle(text) ? 0.9 : 0.8
         return RecognizedBlock(id: UUID(), original: text, translation: text, boundingBox: normalized(lettering),
-            confidence: line.confidence < sure ? line.confidence * 0.55 : line.confidence,
+            confidence: Self.confidence(text, line),
             sourceLineHeight: (vertical ? cell : lettering.height) / H, flow: vertical ? .vertical : .horizontal,
             sourceColumnWidth: vertical ? cell / W : nil, sourceGlyphBoxes: glyphs.isEmpty ? nil : glyphs)
     }

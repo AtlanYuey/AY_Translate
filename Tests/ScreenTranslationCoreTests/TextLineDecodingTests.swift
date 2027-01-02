@@ -18,6 +18,26 @@ final class TextLineDecodingTests: XCTestCase {
         XCTAssertEqual(areas[0].grown(1.5), CGRect(x: 2.5, y: 1.5, width: 9, height: 25))
     }
 
+    func testALeaningLineKeepsItsDirectionAndSize() throws {
+        // A column 60 long and 8 thick, its foot 15 degrees to the left. Map
+        // pixels are twice as wide on the page as they are high.
+        let width = 50, height = 100, angle = 15 * Double.pi / 180
+        var map = [Float](repeating: 0, count: width * height)
+        for y in 0..<height { for x in 0..<width {
+            let px = (Double(x) + 0.5) * 2 - 50, py = Double(y) + 0.5 - 50
+            let along = py * cos(angle) - px * sin(angle), across = px * cos(angle) + py * sin(angle)
+            if abs(along) <= 30, abs(across) <= 4 { map[y * width + x] = 0.9 }
+        } }
+        let lean = try XCTUnwrap(TextLineDecoding.areas(map, width: width, height: height, pixel: CGSize(width: 2, height: 1)).first?.lean)
+        XCTAssertEqual(lean.direction.dx, -sin(angle), accuracy: 0.03)
+        XCTAssertEqual(lean.direction.dy, cos(angle), accuracy: 0.03)
+        XCTAssertEqual(lean.length, 60, accuracy: 4)
+        XCTAssertEqual(lean.thickness, 8, accuracy: 3)
+        let head = lean.point(at: 0, ratio: 0)
+        XCTAssertEqual(head.x, 50 + 30 * sin(angle), accuracy: 3)
+        XCTAssertEqual(head.y, 50 - 30 * cos(angle), accuracy: 3)
+    }
+
     func testRepeatedSymbolsAreOneCharacterUnlessABlankSeparatesThem() {
         let vocabulary = TextLineDecoding.vocabulary(Data("あ\n\u{3000}\nい\n".utf8))
         XCTAssertEqual(vocabulary, ["", "あ", "\u{3000}", "い", " "])

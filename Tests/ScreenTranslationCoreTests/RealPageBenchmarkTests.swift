@@ -33,7 +33,7 @@ final class RealPageBenchmarkTests: XCTestCase {
             await measure("app") { try await VisionTextRecognizer.recognize(image, language: "ja").map(Self.line) }
             await measure("lines") {
                 let reader = try await TextLineReader.shared()
-                return try await reader.read(reader.find(in: image), in: image).map(Self.line)
+                return try await reader.read(reader.find(in: image), in: image, closer: true).map(Self.line)
             }
             await measure("document") { try await VisionTextRecognizer.readDocument(image, language: "ja", preferCPU: true).map(Self.line) }
             results[file.deletingPathExtension().lastPathComponent] = readings
